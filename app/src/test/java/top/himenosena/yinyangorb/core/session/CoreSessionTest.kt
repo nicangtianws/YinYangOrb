@@ -364,11 +364,11 @@ class CoreSessionTest {
         manual.finishSelection()
         assertEquals(listOf(OcrRecognizer.JAPANESE), manual.capture.ocrCalls)
 
-        // 框选 <5dp：不截图、不 OCR、不进结果框，回待机
-        // 框选起点为准星定位点 (855,855)，在起点附近 1dp 内松手 → 小于 5dp 阈值
+        // 框选 <10dp：不截图、不 OCR、不进结果框，回待机
+        // 框选起点为准星定位点 (855,855)，在起点 9dp 处松手 → 宽高 9dp < 10dp 阈值
         val small = Env()
         small.enterSelecting()
-        small.session.onPointerUp(856f, 856f, 3900L)
+        small.session.onPointerUp(864f, 864f, 3900L)
         assertEquals(SessionState.IDLE, small.session.state)
         assertTrue(small.capture.capturedPaths.isEmpty())
         assertTrue(small.capture.ocrCalls.isEmpty())
@@ -639,11 +639,11 @@ class CoreSessionTest {
         assertEquals("", emptyAim.session.currentResult?.text)
         assertTrue(emptyAim.window.toasts.isEmpty())
 
-        // 行 7：框选小于 5dp（框选起点为准星 (855,855)，在起点附近 3dp 内松手）
+        // 行 7：框选宽或高小于 10dp（框选起点为准星 (855,855)，在起点附近 8×9dp 处松手）
         val small = Env()
         small.enterSelecting()
-        small.session.onPointerMove(858f, 857f, 3700L)
-        small.session.onPointerUp(858f, 857f, 3800L)
+        small.session.onPointerMove(863f, 864f, 3700L)
+        small.session.onPointerUp(863f, 864f, 3800L)
         assertEquals(SessionState.IDLE, small.session.state)
         assertTrue(small.capture.capturedPaths.isEmpty())
 

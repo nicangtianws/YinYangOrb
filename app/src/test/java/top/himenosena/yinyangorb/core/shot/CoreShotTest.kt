@@ -62,10 +62,10 @@ class CoreShotTest {
 
     @Test
     fun t3_selectionValidityNineCombinations() {
-        val sizes = listOf(4f, 5f, 6f)
+        val sizes = listOf(9f, 10f, 11f)
         for (w in sizes) {
             for (h in sizes) {
-                val expected = w >= 5f && h >= 5f
+                val expected = w >= 10f && h >= 10f
                 assertEquals("w=$w h=$h", expected, ShotSelection.isValid(w, h))
             }
         }
@@ -147,9 +147,10 @@ class CoreShotTest {
         tracker.start(0f, 0f, 0L)
         assertFalse(tracker.update(0f, 0f, 1999L))
         assertTrue(tracker.update(0f, 0f, 2000L))
-        // 2. 框选小于 5dp 不截图
-        assertFalse(ShotSelection.isValid(4.9f, 100f))
-        assertFalse(ShotSelection.isValid(100f, 4.9f))
+        // 2. 框选宽或高小于 10dp 不截图
+        assertFalse(ShotSelection.isValid(9.9f, 100f))
+        assertFalse(ShotSelection.isValid(100f, 9.9f))
+        assertTrue(ShotSelection.isValid(10f, 10f))
         // 3. 两条截图路径均可得到裁剪结果
         assertEquals(ScreenshotPath.MEDIA_PROJECTION, ScreenshotPathDecider.decide(29, true))
         assertEquals(ScreenshotPath.ACCESSIBILITY, ScreenshotPathDecider.decide(30, true))

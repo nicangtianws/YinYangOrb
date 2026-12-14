@@ -11,7 +11,7 @@ object Thresholds {
     const val LONG_PRESS_MS: Long = 500L
     const val AIM_TO_SELECT_MS: Long = 2000L
     const val SELECT_MOVE_DP: Float = 10f
-    const val SELECT_MIN_DP: Float = 5f
+    const val SELECT_MIN_DP: Float = 10f
     const val GESTURE_DISTANCE_DP: Float = 100f
     const val CAPTURE_THROTTLE_MS: Long = 150L
     const val REVEAL_TIMEOUT_MS: Long = 3000L

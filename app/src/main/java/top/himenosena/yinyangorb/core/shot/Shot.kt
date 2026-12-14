@@ -69,7 +69,7 @@ class ShotIdleTracker {
     }
 }
 
-/** 框选有效性：宽或高 < 5dp 视为误触；两者均 ≥ 5dp 才截取。 */
+/** 框选有效性：宽或高 < 10dp 视为误触；两者均 ≥ 10dp 才截取。 */
 object ShotSelection {
     fun isValid(widthDp: Float, heightDp: Float): Boolean =
         widthDp >= Thresholds.SELECT_MIN_DP && heightDp >= Thresholds.SELECT_MIN_DP
