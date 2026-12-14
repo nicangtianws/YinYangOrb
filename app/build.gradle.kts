@@ -56,6 +56,7 @@ android {
             all {
                 it.systemProperty("robolectric.dependency.repo.url", "https://maven.aliyun.com/repository/public")
                 it.systemProperty("robolectric.dependency.repo.id", "aliyun")
+                it.systemProperty("robolectric.graphicsMode", "NATIVE")
                 it.jvmArgs("-Xmx2048m")
             }
         }
@@ -107,6 +108,7 @@ dependencies {
     testImplementation(libs.androidx.test.espresso.core)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
@@ -157,7 +159,7 @@ val checkPlatformNoThresholds = registerSourceCheck(
 val checkUiNoPlatform = registerSourceCheck(
     taskName = "checkUiNoPlatform",
     directory = "ui",
-    forbidden = Regex("^\\s*import\\s+.*(^|\\.)platform\\.|top\\.himenosena\\.yinyangorb\\.platform"),
+    forbidden = Regex("top\\.himenosena\\.yinyangorb\\.platform"),
     message = "R3 violation: ui.* must not import platform.*"
 )
 
