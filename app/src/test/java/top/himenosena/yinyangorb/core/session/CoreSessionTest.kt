@@ -348,7 +348,8 @@ class CoreSessionTest {
         assertFalse(env.window.lastResult?.text?.contains("Line1") == false)
         assertTrue(env.window.resultVisible)
         assertEquals(1, env.capture.cropCalls.size)
-        assertEquals(700, env.capture.cropCalls.first().second.left)
+        // 起点为进入框选时的定位点 (855,855)，终点为当前定位点 (700-45,1100-45)=(655,1055)
+        assertEquals(655, env.capture.cropCalls.first().second.left)
         assertEquals(855, env.capture.cropCalls.first().second.top)
 
         // 自动模式命中假名：中文先判，再走日文
@@ -365,10 +366,10 @@ class CoreSessionTest {
         assertEquals(listOf(OcrRecognizer.JAPANESE), manual.capture.ocrCalls)
 
         // 框选 <10dp：不截图、不 OCR、不进结果框，回待机
-        // 框选起点为准星定位点 (855,855)，在起点 9dp 处松手 → 宽高 9dp < 10dp 阈值
+        // 起点定位点 (855,855)；球心移到 (904,904) 时当前定位点 (859,859)，宽高 4dp < 10dp
         val small = Env()
         small.enterSelecting()
-        small.session.onPointerUp(864f, 864f, 3900L)
+        small.session.onPointerUp(904f, 904f, 3900L)
         assertEquals(SessionState.IDLE, small.session.state)
         assertTrue(small.capture.capturedPaths.isEmpty())
         assertTrue(small.capture.ocrCalls.isEmpty())
@@ -386,6 +387,13 @@ class CoreSessionTest {
         // 2s 停住后进入框选；框选起点应为准星定位点（球心 (900,900) - (25+20) = (855,855)）
         env.session.onTick(2600L)
         assertEquals(SessionState.SELECTING, env.session.state)
+        // 进入框选时保留定位准星显示（无目标红框），起点为当前定位点
+        assertTrue(env.window.aimVisible)
+        val entryAim = env.window.lastAim
+        assertNotNull(entryAim)
+        assertEquals(855f, entryAim!!.crosshairXDp, 0.001f)
+        assertEquals(855f, entryAim.crosshairYDp, 0.001f)
+        assertNull(entryAim.targetRect)
         val startRect = env.window.lastSelection?.rect
         assertNotNull(startRect)
         assertEquals(855f, startRect!!.left, 0.001f)
@@ -393,12 +401,17 @@ class CoreSessionTest {
         assertEquals(855f, startRect.right, 0.001f)
         assertEquals(855f, startRect.bottom, 0.001f)
 
+        // 框选移动跟随定位准星移动：球心 (700,1100) → 当前定位点 (655,1055)
         env.session.onPointerMove(700f, 1100f, 3800L)
+        assertTrue(env.window.aimVisible)
+        assertEquals(655f, env.window.lastAim!!.crosshairXDp, 0.001f)
+        assertEquals(1055f, env.window.lastAim!!.crosshairYDp, 0.001f)
+        assertNull(env.window.lastAim!!.targetRect)
         val dragRect = env.window.lastSelection!!.rect
-        assertEquals(700f, dragRect.left, 0.001f)
+        assertEquals(655f, dragRect.left, 0.001f)
         assertEquals(855f, dragRect.top, 0.001f)
         assertEquals(855f, dragRect.right, 0.001f)
-        assertEquals(1100f, dragRect.bottom, 0.001f)
+        assertEquals(1055f, dragRect.bottom, 0.001f)
     }
 
     // ----------------------------------------------------------------- T6
@@ -639,11 +652,11 @@ class CoreSessionTest {
         assertEquals("", emptyAim.session.currentResult?.text)
         assertTrue(emptyAim.window.toasts.isEmpty())
 
-        // 行 7：框选宽或高小于 10dp（框选起点为准星 (855,855)，在起点附近 8×9dp 处松手）
+        // 行 7：框选宽或高小于 10dp（起点定位点 (855,855)；球心移到 (903,904) → 当前定位点 (858,859)，3×4dp）
         val small = Env()
         small.enterSelecting()
-        small.session.onPointerMove(863f, 864f, 3700L)
-        small.session.onPointerUp(863f, 864f, 3800L)
+        small.session.onPointerMove(903f, 904f, 3700L)
+        small.session.onPointerUp(903f, 904f, 3800L)
         assertEquals(SessionState.IDLE, small.session.state)
         assertTrue(small.capture.capturedPaths.isEmpty())
 

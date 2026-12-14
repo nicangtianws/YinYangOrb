@@ -243,8 +243,7 @@ class OrbSession(
             }
             SessionState.SELECTING -> {
                 moveBallWithPointer(xDp, yDp)
-                val rect = ShotSelection.normalized(selectionStartXDp, selectionStartYDp, xDp, yDp)
-                window.updateSelection(SelectionLayerState(visible = true, rect = rect))
+                updateSelectionFromCrosshair(xDp, yDp)
             }
             else -> Unit
         }
@@ -514,18 +513,31 @@ class OrbSession(
         lastPointerTimeMs = timeMs
         lastRevealTouchMs = timeMs
         aiming = false
-        window.hideAim()
         window.updateBallVisual(OrbVisualState(pressed = true, dragging = true, aiming = false))
-        // 框选起点为取词定位点（准星位置），而非阴阳玉中心/手指位置。
+        // 框选起点为进入截图模式时的取词定位点（准星位置），而非阴阳玉中心/手指位置。
         val crosshair = aimCrosshairAt(xDp, yDp)
         selectionStartXDp = crosshair.xDp
         selectionStartYDp = crosshair.yDp
-        window.updateSelection(
-            SelectionLayerState(
+        updateSelectionFromCrosshair(xDp, yDp)
+    }
+
+    /**
+     * 截图框选期间定位准星继续随球移动（与取词模式同一套准星几何），
+     * 不绘制目标红框；选区矩形由“进入截图模式时的定位点”到“当前定位点”确定。
+     */
+    private fun updateSelectionFromCrosshair(xDp: Float, yDp: Float) {
+        val crosshair = aimCrosshairAt(xDp, yDp)
+        window.showAim(
+            AimLayerState(
                 visible = true,
-                rect = RectD(crosshair.xDp, crosshair.yDp, crosshair.xDp, crosshair.yDp)
+                crosshairXDp = crosshair.xDp,
+                crosshairYDp = crosshair.yDp,
+                crosshairSizeDp = crosshair.sizeDp,
+                targetRect = null
             )
         )
+        val rect = ShotSelection.normalized(selectionStartXDp, selectionStartYDp, crosshair.xDp, crosshair.yDp)
+        window.updateSelection(SelectionLayerState(visible = true, rect = rect))
     }
 
     private fun aimCrosshairAt(xDp: Float, yDp: Float): CrosshairGeometry {
@@ -640,7 +652,9 @@ class OrbSession(
     }
 
     private suspend fun finishSelection(xDp: Float, yDp: Float) {
-        val rect = ShotSelection.normalized(selectionStartXDp, selectionStartYDp, xDp, yDp)
+        val endCrosshair = aimCrosshairAt(xDp, yDp)
+        val rect = ShotSelection.normalized(selectionStartXDp, selectionStartYDp, endCrosshair.xDp, endCrosshair.yDp)
+        window.hideAim()
         window.hideSelection()
         aiming = false
         dragging = false
@@ -660,7 +674,6 @@ class OrbSession(
         val path = ScreenshotPathDecider.decide(caps.sdkInt, caps.hasAccessibilityScreenshot)
         when (val shot = capture.captureScreenshot(path)) {
             ScreenshotResult.Denied, is ScreenshotResult.Failed -> {
-                window.hideAim()
                 val geo = idleGeometry()
                 restGeometry = geo
                 window.reboundBall(layout(geo), OrbRebound.paramsFor(ReboundTrigger.SELECTION_END))
@@ -703,8 +716,6 @@ class OrbSession(
                 )
                 currentResult = result
                 resultSaved = false
-                window.hideAim()
-                window.hideSelection()
                 val geo = idleGeometry()
                 restGeometry = geo
                 window.reboundBall(layout(geo), OrbRebound.paramsFor(ReboundTrigger.SELECTION_END))
