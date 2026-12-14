@@ -514,12 +514,21 @@ class OrbSession(
         lastPointerTimeMs = timeMs
         lastRevealTouchMs = timeMs
         aiming = false
-        window.hideAim()
         window.updateBallVisual(OrbVisualState(pressed = true, dragging = true, aiming = false))
         // 框选起点为取词定位点（准星位置），而非阴阳玉中心/手指位置。
         val crosshair = aimCrosshairAt(xDp, yDp)
         selectionStartXDp = crosshair.xDp
         selectionStartYDp = crosshair.yDp
+        // 截图框选期间保留定位准星显示，作为框选锚点（隐藏目标红框）。
+        window.showAim(
+            AimLayerState(
+                visible = true,
+                crosshairXDp = crosshair.xDp,
+                crosshairYDp = crosshair.yDp,
+                crosshairSizeDp = crosshair.sizeDp,
+                targetRect = null
+            )
+        )
         window.updateSelection(
             SelectionLayerState(
                 visible = true,
@@ -641,6 +650,7 @@ class OrbSession(
 
     private suspend fun finishSelection(xDp: Float, yDp: Float) {
         val rect = ShotSelection.normalized(selectionStartXDp, selectionStartYDp, xDp, yDp)
+        window.hideAim()
         window.hideSelection()
         aiming = false
         dragging = false
@@ -660,7 +670,6 @@ class OrbSession(
         val path = ScreenshotPathDecider.decide(caps.sdkInt, caps.hasAccessibilityScreenshot)
         when (val shot = capture.captureScreenshot(path)) {
             ScreenshotResult.Denied, is ScreenshotResult.Failed -> {
-                window.hideAim()
                 val geo = idleGeometry()
                 restGeometry = geo
                 window.reboundBall(layout(geo), OrbRebound.paramsFor(ReboundTrigger.SELECTION_END))
@@ -703,7 +712,6 @@ class OrbSession(
                 )
                 currentResult = result
                 resultSaved = false
-                window.hideAim()
                 window.hideSelection()
                 val geo = idleGeometry()
                 restGeometry = geo
