@@ -1,0 +1,649 @@
+package top.himenosena.yinyangorb.core.session
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import top.himenosena.yinyangorb.core.capture.CaptureLayout
+import top.himenosena.yinyangorb.core.capture.CaptureNode
+import top.himenosena.yinyangorb.core.common.RectD
+import top.himenosena.yinyangorb.core.orb.NavigationIntent
+import top.himenosena.yinyangorb.core.orb.ReboundTrigger
+import top.himenosena.yinyangorb.core.settings.EdgeSide
+import top.himenosena.yinyangorb.core.settings.OcrLanguage
+import top.himenosena.yinyangorb.core.settings.SettingsSnapshot
+import top.himenosena.yinyangorb.core.shot.OcrRecognizer
+import top.himenosena.yinyangorb.core.shot.ScreenshotPath
+import top.himenosena.yinyangorb.platform.port.PanelHint
+import top.himenosena.yinyangorb.platform.port.ResultAction
+import top.himenosena.yinyangorb.platform.port.SaveResult
+import top.himenosena.yinyangorb.platform.port.ScreenshotResult
+import top.himenosena.yinyangorb.platform.port.SystemCapabilities
+import top.himenosena.yinyangorb.platform.port.ToastKey
+import top.himenosena.yinyangorb.core.orb.OrbRebound
+
+class CoreSessionTest {
+    private val ownPkg = "top.himenosena.yinyangorb"
+    private val centerX = 975f
+    private val centerY = 1000f
+
+    private inner class Env(settings: SettingsSnapshot = SettingsSnapshot.DEFAULT, sdk: Int = 36) {
+        val capture = FakeCapturePort(
+            SystemCapabilities(
+                sdkInt = sdk,
+                hasAccessibilityScreenshot = true,
+                screenWidthDp = 1000f,
+                screenHeightDp = 2000f,
+                statusBarInsetDp = 24f,
+                gestureBottomInsetDp = 24f,
+                ownPackageName = ownPkg
+            )
+        )
+        val window = FakeWindowPort()
+        val storage = FakeStoragePort()
+        val session = OrbSession(settings, capture, window, storage)
+
+        init {
+            session.start()
+        }
+
+        fun node(text: String = "Hello", l: Float = 800f, t: Float = 800f, r: Float = 950f, b: Float = 950f) =
+            CaptureNode(
+                id = 1,
+                text = text,
+                bounds = RectD(l, t, r, b),
+                packageName = "com.example.target",
+                depth = 1,
+                indexInParent = 0,
+                layout = CaptureLayout.FLOW
+            )
+
+        fun pressAtCenter(time: Long = 0L, x: Float = centerX, y: Float = centerY) {
+            assertTrue(session.onPointerDown(x, y, time))
+        }
+
+        fun enterAim(pointerX: Float = 900f, pointerY: Float = 900f, downTime: Long = 0L, moveTime: Long = 600L) {
+            pressAtCenter(downTime)
+            session.onPointerMove(pointerX, pointerY, moveTime)
+            assertEquals(SessionState.AIM_CAPTURE, session.state)
+        }
+
+        fun enterSelecting(startX: Float = 900f, startY: Float = 900f) {
+            enterAim(startX, startY)
+            session.onTick(600L + 2999L)
+            assertEquals(SessionState.AIM_CAPTURE, session.state)
+            session.onTick(600L + 3000L)
+            assertEquals(SessionState.SELECTING, session.state)
+        }
+
+        suspend fun finishSelection(endX: Float = 700f, endY: Float = 1100f) {
+            enterSelecting()
+            session.onPointerMove(endX, endY, 3800L)
+            session.onPointerUp(endX, endY, 3900L)
+        }
+
+        fun resultViaAim() {
+            capture.nodes = listOf(node())
+            enterAim()
+            runBlocking { session.onPointerUp(900f, 900f, 700L) }
+            assertEquals(SessionState.RESULT_PANEL, session.state)
+        }
+    }
+
+    // ----------------------------------------------------------------- T1
+
+    @Test
+    fun t1_fakesCanDriveFullChainFromIdleToResultPanel() {
+        val env = Env()
+        env.capture.nodes = listOf(env.node("Hello"))
+        env.pressAtCenter()
+        assertEquals(SessionState.PRESSED, env.session.state)
+        env.session.onPointerMove(900f, 900f, 600L)
+        assertEquals(SessionState.AIM_CAPTURE, env.session.state)
+        assertTrue(env.window.aimVisible)
+        runBlocking { env.session.onPointerUp(900f, 900f, 700L) }
+        assertEquals(SessionState.RESULT_PANEL, env.session.state)
+        assertTrue(env.window.resultVisible)
+        assertEquals("Hello", env.window.lastResult?.text)
+        // 首次进入瞄准读取一次 + 抬起时最终定位再读取一次
+        assertEquals(2, env.capture.readCount)
+    }
+
+    // ----------------------------------------------------------------- T2
+
+    @Test
+    fun t2_legalTransitionsCoverAllSevenStatesAndIllegalAreIgnored() {
+        val env = Env()
+        val seen = mutableListOf<SessionState>()
+        env.session.stateListener = { seen += it }
+        seen += env.session.state
+
+        env.pressAtCenter(0L)
+        seen += env.session.state
+
+        env.session.onPointerMove(900f, 900f, 100L)
+        seen += env.session.state
+        runBlocking { env.session.onPointerUp(900f, 900f, 200L) }
+        seen += env.session.state
+
+        env.capture.nodes = listOf(env.node())
+        env.pressAtCenter(1000L)
+        env.session.onPointerMove(900f, 900f, 1600L)
+        seen += env.session.state
+        runBlocking { env.session.onPointerUp(900f, 900f, 1700L) }
+        seen += env.session.state
+        runBlocking { env.session.onResultAction(ResultAction.CLOSE) }
+        seen += env.session.state
+
+        env.capture.nodes = listOf(env.node())
+        env.pressAtCenter(3000L)
+        env.session.onPointerMove(900f, 900f, 3600L)
+        seen += env.session.state
+        env.session.onTick(3600L + 3000L)
+        seen += env.session.state
+        env.session.onPointerCancel()
+        seen += env.session.state
+        assertTrue("expected all 7 states, seen=$seen", seen.containsAll(listOf(
+            SessionState.IDLE, SessionState.PRESSED, SessionState.QUICK_GESTURE,
+            SessionState.AIM_CAPTURE, SessionState.SELECTING, SessionState.RESULT_PANEL, SessionState.RESETTING
+        )))
+
+        // 非法事件：待机下 move/up/resultAction 不改变状态
+        val env2 = Env()
+        env2.session.onPointerMove(100f, 100f, 10L)
+        runBlocking { env2.session.onPointerUp(100f, 100f, 20L) }
+        runBlocking { env2.session.onResultAction(ResultAction.CLOSE) }
+        env2.session.onTick(99999L)
+        assertEquals(SessionState.IDLE, env2.session.state)
+
+        // 进行中再次按下被拒绝，不产生并行会话
+        env.capture.nodes = listOf(env.node())
+        env.enterAim()
+        assertFalse(env.session.onPointerDown(900f, 900f, 700L))
+        assertEquals(SessionState.AIM_CAPTURE, env.session.state)
+    }
+
+    // ----------------------------------------------------------------- T3
+
+    @Test
+    fun t3_quickGestureFiveDirectionsCallNavigationOnceAndCancelDoesNot() {
+        val env = Env()
+        // 上 >100 → OPEN_APP
+        env.pressAtCenter(0L)
+        env.session.onPointerMove(centerX, centerY - 150f, 100L)
+        assertEquals(SessionState.QUICK_GESTURE, env.session.state)
+        runBlocking { env.session.onPointerUp(centerX, centerY - 150f, 150L) }
+        assertEquals(SessionState.IDLE, env.session.state)
+        assertEquals(listOf(NavigationIntent.OPEN_APP), env.capture.navCalls)
+        assertEquals(OrbRebound.paramsFor(ReboundTrigger.GESTURE_END), env.window.lastReboundParams)
+        assertEquals(1, env.capture.releaseCalls.size)
+
+        // 下 >100 → RECENTS
+        env.capture.navCalls.clear()
+        env.pressAtCenter(1000L)
+        env.session.onPointerMove(centerX, centerY + 150f, 1100L)
+        runBlocking { env.session.onPointerUp(centerX, centerY + 150f, 1150L) }
+        assertEquals(listOf(NavigationIntent.RECENTS), env.capture.navCalls)
+
+        // 左 <100 → BACK（贴边右侧，向内）
+        env.capture.navCalls.clear()
+        env.pressAtCenter(2000L)
+        env.session.onPointerMove(centerX - 80f, centerY, 2100L)
+        runBlocking { env.session.onPointerUp(centerX - 80f, centerY, 2150L) }
+        assertEquals(listOf(NavigationIntent.BACK), env.capture.navCalls)
+
+        // 左 ≥100 → HOME
+        env.capture.navCalls.clear()
+        env.pressAtCenter(3000L)
+        env.session.onPointerMove(centerX - 101f, centerY, 3100L)
+        runBlocking { env.session.onPointerUp(centerX - 101f, centerY, 3150L) }
+        assertEquals(listOf(NavigationIntent.HOME), env.capture.navCalls)
+
+        // 右（向外）→ 无动作，不调用执行端口
+        env.capture.navCalls.clear()
+        env.pressAtCenter(4000L)
+        env.session.onPointerMove(centerX + 150f, centerY, 4100L)
+        runBlocking { env.session.onPointerUp(centerX + 150f, centerY, 4150L) }
+        assertTrue(env.capture.navCalls.isEmpty())
+
+        // 贴边左侧：右滑 80 → BACK
+        val leftEnv = Env(SettingsSnapshot(side = EdgeSide.LEFT))
+        val lx = 25f
+        assertTrue(leftEnv.session.onPointerDown(lx, centerY, 0L))
+        leftEnv.session.onPointerMove(lx + 80f, centerY, 100L)
+        runBlocking { leftEnv.session.onPointerUp(lx + 80f, centerY, 150L) }
+        assertEquals(listOf(NavigationIntent.BACK), leftEnv.capture.navCalls)
+
+        // ACTION_CANCEL → 复位，不执行导航，不截图/OCR
+        val cancelEnv = Env()
+        cancelEnv.pressAtCenter(0L)
+        cancelEnv.session.onPointerMove(centerX, centerY - 150f, 100L)
+        cancelEnv.session.onPointerCancel()
+        assertEquals(SessionState.IDLE, cancelEnv.session.state)
+        assertTrue(cancelEnv.capture.navCalls.isEmpty())
+        assertTrue(cancelEnv.capture.capturedPaths.isEmpty())
+        assertTrue(cancelEnv.capture.ocrCalls.isEmpty())
+        assertEquals(1, cancelEnv.capture.releaseCalls.size)
+    }
+
+    // ----------------------------------------------------------------- T4
+
+    @Test
+    fun t4_aimPathNormalEmptyAndProtected() {
+        val env = Env()
+        env.capture.nodes = listOf(env.node("Hello"))
+        env.enterAim()
+        runBlocking { env.session.onPointerUp(900f, 900f, 700L) }
+        assertEquals(SessionState.RESULT_PANEL, env.session.state)
+        assertEquals("Hello", env.session.currentResult?.text)
+        assertNull(env.session.currentResult?.hint)
+
+        val emptyEnv = Env()
+        emptyEnv.enterAim()
+        runBlocking { emptyEnv.session.onPointerUp(900f, 900f, 700L) }
+        assertEquals(SessionState.RESULT_PANEL, emptyEnv.session.state)
+        assertEquals("", emptyEnv.session.currentResult?.text)
+        assertNull(emptyEnv.session.currentResult?.hint)
+        assertTrue(emptyEnv.capture.navCalls.isEmpty())
+
+        val protectedEnv = Env()
+        protectedEnv.capture.protectedPage = true
+        protectedEnv.capture.nodes = listOf(protectedEnv.node("不可读"))
+        protectedEnv.enterAim()
+        runBlocking { protectedEnv.session.onPointerUp(900f, 900f, 700L) }
+        assertEquals(SessionState.RESULT_PANEL, protectedEnv.session.state)
+        assertEquals("", protectedEnv.session.currentResult?.text)
+        assertEquals(PanelHint.PROTECTED_PAGE, protectedEnv.session.currentResult?.hint)
+
+        // 取词框提示来自采集端受保护标记：会话不改写普通空结果
+        assertEquals(2, protectedEnv.capture.readCount)
+    }
+
+    @Test
+    fun t4_aimThrottlesNodeReadsTo150msButCrosshairMovesEveryFrame() {
+        val env = Env(sdk = 36)
+        env.capture.nodes = listOf(env.node())
+        env.pressAtCenter(0L)
+        env.session.onPointerMove(900f, 900f, 600L)
+        assertEquals(1, env.capture.readCount)
+        env.session.onPointerMove(890f, 890f, 700L) // 100ms 内，不重读
+        assertEquals(1, env.capture.readCount)
+        env.session.onPointerMove(870f, 870f, 760L) // 160ms ≥150ms，重读
+        assertEquals(2, env.capture.readCount)
+        assertEquals(3, env.window.aimCalls)
+        assertNotNull(env.window.lastAim)
+        assertEquals(env.window.lastAim!!.crosshairXDp, 870f - 40f, 0.001f)
+        assertEquals(env.window.lastAim!!.crosshairYDp, 870f - 40f, 0.001f)
+    }
+
+    // ----------------------------------------------------------------- T5
+
+    @Test
+    fun t5_selectionPathScreenshotOcrResultAndSmallSelectionNoOcr() = runBlocking {
+        val env = Env()
+        env.capture.defaultOcr = "  Line1 \n\n Line2 "
+        env.finishSelection()
+        assertEquals(SessionState.RESULT_PANEL, env.session.state)
+        assertEquals(listOf(ScreenshotPath.ACCESSIBILITY), env.capture.capturedPaths)
+        assertEquals(listOf(OcrRecognizer.CHINESE), env.capture.ocrCalls)
+        assertEquals("Line1\nLine2", env.session.currentResult?.text)
+        assertNotNull(env.session.currentResult?.image)
+        assertTrue(env.session.currentResult?.canSave ?: false)
+        assertEquals(1, env.storage.cachedImages.size)
+        assertFalse(env.window.lastResult?.text?.contains("Line1") == false)
+        assertTrue(env.window.resultVisible)
+        assertEquals(1, env.capture.cropCalls.size)
+        assertEquals(700, env.capture.cropCalls.first().second.left)
+        assertEquals(900, env.capture.cropCalls.first().second.top)
+
+        // 自动模式命中假名：中文先判，再走日文
+        val jp = Env()
+        jp.capture.ocrResults.addAll(listOf("こんにちは", "こんにちは世界"))
+        jp.finishSelection()
+        assertEquals(listOf(OcrRecognizer.CHINESE, OcrRecognizer.JAPANESE), jp.capture.ocrCalls)
+        assertEquals("こんにちは世界", jp.session.currentResult?.text)
+
+        // 手动日文：只调用日文识别器
+        val manual = Env(SettingsSnapshot(ocrLanguage = OcrLanguage.JAPANESE))
+        manual.capture.defaultOcr = "テスト"
+        manual.finishSelection()
+        assertEquals(listOf(OcrRecognizer.JAPANESE), manual.capture.ocrCalls)
+
+        // 框选 <5dp：不截图、不 OCR、不进结果框，回待机
+        val small = Env()
+        small.enterSelecting()
+        small.session.onPointerUp(900f, 900f, 3900L)
+        assertEquals(SessionState.IDLE, small.session.state)
+        assertTrue(small.capture.capturedPaths.isEmpty())
+        assertTrue(small.capture.ocrCalls.isEmpty())
+        assertFalse(small.window.resultVisible)
+        assertEquals(1, small.capture.releaseCalls.size)
+        assertFalse(small.window.selectionVisible)
+    }
+
+    // ----------------------------------------------------------------- T6
+
+    @Test
+    fun t6_fiveResetSourcesEachConsumeReleaseOnce() {
+        for (source in ResetSource.entries) {
+            val env = Env()
+            env.capture.nodes = listOf(env.node())
+            env.enterAim()
+            env.session.onPointerMove(880f, 880f, 620L)
+            if (source == ResetSource.ACTION_CANCEL) {
+                env.session.onPointerCancel()
+            } else {
+                env.session.onSystemEvent(source)
+            }
+            assertEquals("source=$source", SessionState.IDLE, env.session.state)
+            assertEquals("source=$source releaseCalls", 1, env.capture.releaseCalls.size)
+            assertFalse(env.window.aimVisible)
+            assertFalse(env.window.selectionVisible)
+            assertFalse(env.window.resultVisible)
+            if (source == ResetSource.SERVICE_DISCONNECT) {
+                assertTrue(env.window.ballHidden)
+            } else {
+                assertEquals(OrbRebound.paramsFor(ReboundTrigger.CANCEL), env.window.lastReboundParams)
+            }
+            assertEquals(1, env.window.hideAimCalls)
+        }
+    }
+
+    @Test
+    fun t6_twentySessionsReleaseTwentyTimesWithoutLeaks() = runBlocking {
+        val env = Env()
+        env.capture.nodes = listOf(env.node())
+        repeat(20) { i ->
+            env.capture.nodes = listOf(env.node())
+            val base = i * 10000L
+            env.pressAtCenter(base)
+            env.session.onPointerMove(900f, 900f, base + 600L)
+            assertEquals(SessionState.AIM_CAPTURE, env.session.state)
+            env.session.onPointerUp(900f, 900f, base + 700L)
+            assertEquals(SessionState.RESULT_PANEL, env.session.state)
+            env.session.onResultAction(ResultAction.CLOSE)
+            assertEquals(SessionState.IDLE, env.session.state)
+            assertNull(env.session.currentResult)
+        }
+        assertEquals(20, env.capture.releaseCalls.size)
+        assertFalse(env.window.resultVisible)
+        assertFalse(env.window.overlappingResultViolation)
+    }
+
+    // ----------------------------------------------------------------- T7
+
+    @Test
+    fun t7_projectionDeniedAndFailedReturnToIdleWithoutResidue() = runBlocking {
+        val deniedEnv = Env(sdk = 29)
+        deniedEnv.capture.screenshotResults += ScreenshotResult.Denied
+        deniedEnv.finishSelection()
+        assertEquals(SessionState.IDLE, deniedEnv.session.state)
+        assertNull(deniedEnv.session.currentResult)
+        assertFalse(deniedEnv.window.resultVisible)
+        assertEquals(listOf(ScreenshotPath.MEDIA_PROJECTION), deniedEnv.capture.capturedPaths)
+        assertTrue(deniedEnv.capture.ocrCalls.isEmpty())
+        assertEquals(listOf(ToastKey.PROJECTION_DENIED), deniedEnv.window.toasts)
+        assertEquals(1, deniedEnv.capture.releaseCalls.size)
+        assertFalse(deniedEnv.window.aimVisible)
+        assertFalse(deniedEnv.window.selectionVisible)
+
+        val failedEnv = Env(sdk = 24)
+        failedEnv.capture.screenshotResults += ScreenshotResult.Failed("boom")
+        failedEnv.finishSelection()
+        assertEquals(SessionState.IDLE, failedEnv.session.state)
+        assertEquals(listOf(ScreenshotPath.MEDIA_PROJECTION), failedEnv.capture.capturedPaths)
+        assertEquals(listOf(ToastKey.PROJECTION_FAILED), failedEnv.window.toasts)
+    }
+
+    @Test
+    fun t7_saveFailuresClassificationsAndEmptyOcr() = runBlocking {
+        // 保存空间不足：保留缓存与面板，可关闭
+        val env = Env()
+        env.capture.defaultOcr = "text"
+        env.finishSelection()
+        env.storage.saveResult = SaveResult.NoSpace
+        env.session.onResultAction(ResultAction.SAVE)
+        assertEquals(SessionState.RESULT_PANEL, env.session.state)
+        assertTrue(env.window.resultVisible)
+        assertNotNull(env.session.currentResult?.image)
+        assertTrue(env.storage.deletedKeys.isEmpty())
+        assertEquals(listOf(ToastKey.SAVE_FAILED), env.window.toasts)
+        env.session.onResultAction(ResultAction.CLOSE)
+        assertEquals(SessionState.IDLE, env.session.state)
+        assertTrue(env.storage.deletedKeys.contains("cache_key"))
+
+        // 相册不可用：同样保留缓存
+        val gallery = Env()
+        gallery.finishSelection()
+        gallery.storage.saveResult = SaveResult.GalleryUnavailable
+        gallery.session.onResultAction(ResultAction.SAVE)
+        assertEquals(SessionState.RESULT_PANEL, gallery.session.state)
+        assertEquals(listOf(ToastKey.SAVE_FAILED), gallery.window.toasts)
+
+        // API 24~28 无权限：退回待机、清缓存、提示需要存储权限
+        val noPerm = Env(sdk = 28)
+        noPerm.finishSelection()
+        noPerm.storage.saveResult = SaveResult.NoPermission
+        noPerm.session.onResultAction(ResultAction.SAVE)
+        assertEquals(SessionState.IDLE, noPerm.session.state)
+        assertFalse(noPerm.window.resultVisible)
+        assertNull(noPerm.session.currentResult)
+        assertEquals(listOf(ToastKey.NEED_STORAGE_PERMISSION), noPerm.window.toasts)
+        assertTrue(noPerm.storage.deletedKeys.contains("cache_key"))
+        assertEquals(1, noPerm.storage.clearUnsavedCalls)
+
+        // OCR 为空：空内容展示，不弹错误
+        val emptyOcr = Env()
+        emptyOcr.capture.ocrResults.addAll(listOf("", ""))
+        emptyOcr.finishSelection()
+        assertEquals(SessionState.RESULT_PANEL, emptyOcr.session.state)
+        assertEquals("", emptyOcr.session.currentResult?.text)
+        assertNotNull(emptyOcr.session.currentResult?.image)
+        assertTrue(emptyOcr.window.toasts.isEmpty())
+    }
+
+    // ----------------------------------------------------------------- T8
+
+    @Test
+    fun t8_fourClosePathsCloseOnceAndAllowImmediateNewSession() = runBlocking {
+        // 1. 关闭按钮
+        val closeBtn = Env()
+        closeBtn.capture.defaultOcr = "abc"
+        closeBtn.finishSelection()
+        closeBtn.session.onResultAction(ResultAction.CLOSE)
+        assertEquals(SessionState.IDLE, closeBtn.session.state)
+        assertEquals(1, closeBtn.capture.releaseCalls.size)
+        assertTrue(closeBtn.storage.deletedKeys.contains("cache_key"))
+        assertFalse(closeBtn.window.resultVisible)
+
+        // 2. 点击框外
+        val outside = Env()
+        outside.capture.defaultOcr = "abc"
+        outside.finishSelection()
+        outside.session.onResultAction(ResultAction.OUTSIDE_CLICK)
+        assertEquals(SessionState.IDLE, outside.session.state)
+        assertEquals(1, outside.capture.releaseCalls.size)
+        assertFalse(outside.window.resultVisible)
+
+        // 2b. 窗口事件：球外触摸关闭取词框
+        val outsideEvent = Env()
+        outsideEvent.capture.defaultOcr = "abc"
+        outsideEvent.finishSelection()
+        outsideEvent.window.fireOutsideTouch()
+        assertEquals(SessionState.IDLE, outsideEvent.session.state)
+        assertEquals(1, outsideEvent.capture.releaseCalls.size)
+
+        // 3. 前台应用切换
+        val fg = Env()
+        fg.capture.defaultOcr = "abc"
+        fg.finishSelection()
+        fg.window.fireForegroundChanged("com.other.app")
+        assertEquals(SessionState.IDLE, fg.session.state)
+        assertEquals(1, fg.capture.releaseCalls.size)
+        assertFalse(fg.window.resultVisible)
+
+        // 4. 再次拖动球
+        val drag = Env()
+        drag.capture.nodes = listOf(drag.node("first"))
+        drag.resultViaAim()
+        drag.capture.nodes = listOf(drag.node("second"))
+        // 在取词框打开时按住球 → 先关闭旧框，再开始新会话
+        assertTrue(drag.session.onPointerDown(centerX, centerY, 5000L))
+        assertEquals(SessionState.PRESSED, drag.session.state)
+        assertEquals(1, drag.capture.releaseCalls.size)
+        assertFalse(drag.window.resultVisible)
+        drag.session.onPointerMove(900f, 900f, 5600L)
+        drag.session.onPointerUp(900f, 900f, 5700L)
+        assertEquals(SessionState.RESULT_PANEL, drag.session.state)
+        assertEquals("second", drag.session.currentResult?.text)
+        assertFalse(drag.window.overlappingResultViolation)
+        assertEquals(2, drag.window.resultShowCalls)
+    }
+
+    @Test
+    fun t8_savedResultCloseDoesNotDeleteCacheAgainAndCopyActionsWork() = runBlocking {
+        val env = Env()
+        env.capture.defaultOcr = "copy me"
+        env.finishSelection()
+        env.session.onResultAction(ResultAction.COPY_TEXT)
+        assertEquals("copy me", env.capture.copyCalls.last().first)
+        assertEquals(listOf(ToastKey.COPIED), env.window.toasts)
+
+        env.session.onResultAction(ResultAction.COPY_IMAGE)
+        assertNotNull(env.capture.copyCalls.last().second)
+        assertEquals(2, env.window.toasts.size)
+
+        env.session.onResultAction(ResultAction.SAVE)
+        assertEquals(1, env.storage.savedCalls.size)
+        assertEquals(listOf<ToastKey>(ToastKey.COPIED, ToastKey.COPIED, ToastKey.SAVED), env.window.toasts)
+        assertTrue(env.session.currentResult?.saved ?: false)
+        assertTrue(env.window.lastResult?.saved ?: false)
+        val deletesAfterSave = env.storage.deletedKeys.size
+
+        env.session.onResultAction(ResultAction.CLOSE)
+        assertEquals(SessionState.IDLE, env.session.state)
+        assertEquals(deletesAfterSave, env.storage.deletedKeys.size)
+        assertEquals(1, env.capture.releaseCalls.size)
+    }
+
+    // ------------------------------------------------- 需求 §6 异常矩阵
+
+    @Test
+    fun exceptionMatrixRowsCoveredBySession() = runBlocking {
+        // 行 3：24~28 未授予存储权限（见上 T7 覆盖，此处做最小复核）
+        val noPerm = Env(sdk = 28)
+        noPerm.finishSelection()
+        noPerm.storage.saveResult = SaveResult.NoPermission
+        noPerm.session.onResultAction(ResultAction.SAVE)
+        assertEquals(SessionState.IDLE, noPerm.session.state)
+
+        // 行 4：24~29 拒绝投屏授权
+        val denied = Env(sdk = 29)
+        denied.capture.screenshotResults += ScreenshotResult.Denied
+        denied.finishSelection()
+        assertEquals(SessionState.IDLE, denied.session.state)
+        assertEquals(listOf(ToastKey.PROJECTION_DENIED), denied.window.toasts)
+
+        // 行 5：14+ 受保护页面
+        val protectedEnv = Env(sdk = 34)
+        protectedEnv.capture.protectedPage = true
+        protectedEnv.enterAim()
+        protectedEnv.session.onPointerUp(900f, 900f, 700L)
+        assertEquals(PanelHint.PROTECTED_PAGE, protectedEnv.session.currentResult?.hint)
+        assertEquals("", protectedEnv.session.currentResult?.text)
+
+        // 行 6：取词为空 / OCR 为空
+        val emptyAim = Env()
+        emptyAim.enterAim()
+        emptyAim.session.onPointerUp(900f, 900f, 700L)
+        assertEquals("", emptyAim.session.currentResult?.text)
+        assertTrue(emptyAim.window.toasts.isEmpty())
+
+        // 行 7：框选小于 5dp
+        val small = Env()
+        small.enterSelecting()
+        small.session.onPointerMove(903f, 902f, 3700L)
+        small.session.onPointerUp(903f, 902f, 3800L)
+        assertEquals(SessionState.IDLE, small.session.state)
+        assertTrue(small.capture.capturedPaths.isEmpty())
+
+        // 行 8：保存写入失败
+        val saveFail = Env()
+        saveFail.finishSelection()
+        saveFail.storage.saveResult = SaveResult.GalleryUnavailable
+        saveFail.session.onResultAction(ResultAction.SAVE)
+        assertEquals(listOf(ToastKey.SAVE_FAILED), saveFail.window.toasts)
+        assertEquals(SessionState.RESULT_PANEL, saveFail.session.state)
+
+        // 行 9：熄屏/来电/旋转/服务断开
+        for (source in listOf(ResetSource.SCREEN_OFF, ResetSource.PHONE_CALL, ResetSource.ROTATION, ResetSource.SERVICE_DISCONNECT)) {
+            val env = Env()
+            env.capture.defaultOcr = "x"
+            env.finishSelection()
+            env.session.onSystemEvent(source)
+            assertEquals(SessionState.IDLE, env.session.state)
+            assertFalse(env.window.resultVisible)
+            assertEquals(1, env.capture.releaseCalls.size)
+        }
+    }
+
+    @Test
+    fun tapAndLongPressAndExpandedRevealTimeout() {
+        // 半隐藏 40%：按下临时展开，点击后保持呼出，失焦/超时回落
+        val env = Env(SettingsSnapshot(ratioPercent = 40, side = EdgeSide.RIGHT))
+        val anchor = 1000f
+        assertTrue(env.session.onPointerDown(anchor - 4f, centerY, 0L))
+        // 按下时临时展开
+        assertEquals(50f, env.window.ballLayout?.visibleWidthDp ?: 0f, 0.001f)
+        runBlocking { env.session.onPointerUp(anchor - 4f, centerY, 100L) }
+        assertEquals(SessionState.IDLE, env.session.state)
+        assertTrue(env.session.isExpanded)
+        assertEquals(50f, env.window.ballLayout?.visibleWidthDp ?: 0f, 0.001f)
+        assertEquals(centerX, env.window.ballLayout?.centerXDp ?: 0f, 0.001f)
+
+        // 呼出后 3s 无触摸 → 回落设置比例
+        env.session.onTick(100L + 2999L)
+        assertTrue(env.session.isExpanded)
+        env.session.onTick(100L + 3000L)
+        assertFalse(env.session.isExpanded)
+        assertEquals(20f, env.window.ballLayout?.visibleWidthDp ?: 0f, 0.001f)
+
+        // 长按仅触感反馈，不产生动作
+        val longPress = Env()
+        assertTrue(longPress.session.onPointerDown(centerX, centerY, 0L))
+        runBlocking { longPress.session.onPointerUp(centerX, centerY, 500L) }
+        assertEquals(SessionState.IDLE, longPress.session.state)
+        assertTrue(longPress.capture.navCalls.isEmpty())
+        assertEquals(2, longPress.window.hapticCalls)
+
+        // 失焦三源（球外触摸 / 前台切换 / 3s 超时）均回落且幂等
+        for (action in listOf("outside", "foreground", "timeout")) {
+            val e = Env(SettingsSnapshot(ratioPercent = 90, side = EdgeSide.RIGHT))
+            // 90% 半隐藏：中心 1000 + 25 - 45 = 980，死区内
+            assertTrue(e.session.onPointerDown(980f, centerY, 0L))
+            runBlocking { e.session.onPointerUp(980f, centerY, 100L) }
+            assertTrue(e.session.isExpanded)
+            val updatesBefore = e.window.ballLayoutUpdates
+            when (action) {
+                "outside" -> {
+                    e.window.fireOutsideTouch()
+                    e.window.fireOutsideTouch()
+                }
+                "foreground" -> {
+                    e.window.fireForegroundChanged("com.other")
+                    e.window.fireForegroundChanged("com.other2")
+                }
+                "timeout" -> {
+                    e.session.onTick(100L + 3000L)
+                    e.session.onTick(100L + 6000L)
+                }
+            }
+            assertFalse(e.session.isExpanded)
+            assertEquals(updatesBefore + 1, e.window.ballLayoutUpdates)
+            assertEquals(45f, e.window.ballLayout?.visibleWidthDp ?: 0f, 0.001f)
+        }
+    }
+}

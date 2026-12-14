@@ -1,0 +1,185 @@
+package top.himenosena.yinyangorb.core.settings
+
+import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import top.himenosena.yinyangorb.core.common.Thresholds
+
+class CoreSettingsTest {
+
+    @Test
+    fun t1_defaultSnapshotMatchesSpecifiedDefaults() {
+        val s = SettingsSnapshot.DEFAULT
+        assertEquals(100, s.sizePercent)
+        assertEquals(100, s.ratioPercent)
+        assertEquals(EdgeSide.RIGHT, s.side)
+        assertEquals(OrbHeightSlot.MIDDLE, s.height)
+        assertEquals(OcrLanguage.AUTO, s.ocrLanguage)
+        assertEquals("Pictures/YinYangOrb", s.saveLocation)
+        assertEquals(50f, s.diameterDp, 0.0001f)
+        assertEquals(50f, s.visibleWidthDp, 0.0001f)
+        assertFalse(s.isHalfHidden)
+    }
+
+    @Test
+    fun t2_sizeSnapsNearestWithTieUp() {
+        assertEquals(60, SettingsSanitizer.sizePercent(65))
+        assertEquals(80, SettingsSanitizer.sizePercent(70))
+        assertEquals(60, SettingsSanitizer.sizePercent(60))
+        assertEquals(80, SettingsSanitizer.sizePercent(80))
+        assertEquals(200, SettingsSanitizer.sizePercent(205))
+        assertEquals(60, SettingsSanitizer.sizePercent(0))
+        assertEquals(60, SettingsSanitizer.sizePercent(-10))
+        assertEquals(200, SettingsSanitizer.sizePercent(1000))
+    }
+
+    @Test
+    fun t2_ratioSnapsWithTieUpAndClamps() {
+        assertEquals(40, SettingsSanitizer.ratioPercent(44))
+        assertEquals(50, SettingsSanitizer.ratioPercent(45))
+        assertEquals(50, SettingsSanitizer.ratioPercent(46))
+        assertEquals(40, SettingsSanitizer.ratioPercent(0))
+        assertEquals(40, SettingsSanitizer.ratioPercent(-10))
+        assertEquals(100, SettingsSanitizer.ratioPercent(1000))
+    }
+
+    @Test
+    fun t2_sixDirtyValuesAreDeterministic() {
+        val dirty = listOf(0, -10, 65, 70, 205, 1000)
+        val first = dirty.map { SettingsSanitizer.sizePercent(it) }
+        val second = dirty.map { SettingsSanitizer.sizePercent(it) }
+        assertEquals(listOf(60, 60, 60, 80, 200, 200), first)
+        assertEquals(first, second)
+    }
+
+    @Test
+    fun t3_snapshotIsImmutableAfterSourceChanges() {
+        val draft = MutableSettingsDraft()
+        val snapshot = draft.snapshot()
+        draft.sizePercent = 160
+        draft.ratioPercent = 50
+        draft.side = EdgeSide.LEFT
+        draft.height = OrbHeightSlot.BOTTOM
+        draft.ocrLanguage = OcrLanguage.JAPANESE
+        assertEquals(100, snapshot.sizePercent)
+        assertEquals(100, snapshot.ratioPercent)
+        assertEquals(EdgeSide.RIGHT, snapshot.side)
+        assertEquals(OrbHeightSlot.MIDDLE, snapshot.height)
+        assertEquals(OcrLanguage.AUTO, snapshot.ocrLanguage)
+    }
+
+    @Test
+    fun t4_emptyStorageFallsBackToDefaults() = runBlocking {
+        val store = InMemorySettingsPersistence()
+        assertEquals(SettingsSnapshot.DEFAULT, store.load())
+    }
+
+    @Test
+    fun t4_missingHalfFieldsFallBackToDefaults() = runBlocking {
+        val store = InMemorySettingsPersistence(
+            mapOf(
+                SettingsCodec.KEY_SIZE_PERCENT to "160",
+                SettingsCodec.KEY_SIDE to "LEFT"
+            )
+        )
+        val loaded = store.load()
+        assertEquals(160, loaded.sizePercent)
+        assertEquals(EdgeSide.LEFT, loaded.side)
+        assertEquals(100, loaded.ratioPercent)
+        assertEquals(OrbHeightSlot.MIDDLE, loaded.height)
+        assertEquals(OcrLanguage.AUTO, loaded.ocrLanguage)
+        assertEquals("Pictures/YinYangOrb", loaded.saveLocation)
+    }
+
+    @Test
+    fun t4_wrongTypeValuesFallBackToDefaultsWithoutException() = runBlocking {
+        val store = InMemorySettingsPersistence(
+            mapOf(
+                SettingsCodec.KEY_SIZE_PERCENT to "abc",
+                SettingsCodec.KEY_RATIO_PERCENT to "",
+                SettingsCodec.KEY_SIDE to "SOMEWHERE",
+                SettingsCodec.KEY_HEIGHT to "42",
+                SettingsCodec.KEY_OCR_LANGUAGE to "null"
+            )
+        )
+        assertEquals(SettingsSnapshot.DEFAULT, store.load())
+    }
+
+    @Test
+    fun t4_saveThenLoadRoundTrip() = runBlocking {
+        val store = InMemorySettingsPersistence()
+        val target = SettingsSnapshot(180, 60, EdgeSide.LEFT, OrbHeightSlot.TOP, OcrLanguage.JAPANESE)
+        store.save(target)
+        val loaded = store.load()
+        assertEquals(180, loaded.sizePercent)
+        assertEquals(60, loaded.ratioPercent)
+        assertEquals(EdgeSide.LEFT, loaded.side)
+        assertEquals(OrbHeightSlot.TOP, loaded.height)
+        assertEquals(OcrLanguage.JAPANESE, loaded.ocrLanguage)
+        assertEquals("Pictures/YinYangOrb", loaded.saveLocation)
+        assertFalse(store.rawValues().containsKey(SettingsCodec.KEY_SAVE_LOCATION))
+    }
+
+    @Test
+    fun t5_heightSlotsWithAndWithoutInsets() {
+        val cases = listOf(0f, 24f)
+        for (status in cases) {
+            val gesture = status
+            val height = 800f
+            val radius = 25f
+            val top = OrbVerticalPosition.centerYDp(OrbHeightSlot.TOP, height, radius, status, gesture)
+            val middle = OrbVerticalPosition.centerYDp(OrbHeightSlot.MIDDLE, height, radius, status, gesture)
+            val bottom = OrbVerticalPosition.centerYDp(OrbHeightSlot.BOTTOM, height, radius, status, gesture)
+            for (y in listOf(top, middle, bottom)) {
+                assertTrue("centerY in screen", y - radius >= status - 0.001f)
+                assertTrue("centerY bottom", y + radius <= height - gesture + 0.001f)
+            }
+            assertEquals(status + radius + Thresholds.TOP_HEIGHT_GAP_DP, top, 0.001f)
+            assertEquals(height * 0.5f, middle, 0.001f)
+            assertEquals(height - (gesture + radius + Thresholds.BOTTOM_HEIGHT_GAP_DP), bottom, 0.001f)
+            assertTrue(abs(top - middle) > 0f)
+        }
+    }
+
+    @Test
+    fun t6_fr9_allItemsAppliedImmediatelyAndPersisted() = runBlocking {
+        val store = InMemorySettingsPersistence()
+        val draft = MutableSettingsDraft()
+        val first = draft.snapshot()
+        store.save(first)
+        draft.sizePercent = 200
+        draft.ratioPercent = 40
+        draft.side = EdgeSide.LEFT
+        draft.height = OrbHeightSlot.BOTTOM
+        draft.ocrLanguage = OcrLanguage.JAPANESE
+        store.save(draft.snapshot())
+        val restored = store.load()
+        assertEquals(200, restored.sizePercent)
+        assertEquals(40, restored.ratioPercent)
+        assertEquals(EdgeSide.LEFT, restored.side)
+        assertEquals(OrbHeightSlot.BOTTOM, restored.height)
+        assertEquals(OcrLanguage.JAPANESE, restored.ocrLanguage)
+    }
+
+    @Test
+    fun t6_fr9_sliderStepsMatchDisplayedValuesWithoutJumping() {
+        val sizes = (Thresholds.MIN_SIZE_PERCENT..Thresholds.MAX_SIZE_PERCENT step Thresholds.SIZE_STEP_PERCENT).toList()
+        assertEquals(listOf(60, 80, 100, 120, 140, 160, 180, 200), sizes)
+        for (v in sizes) assertEquals(v, SettingsSanitizer.sizePercent(v))
+        val ratios = (Thresholds.MIN_RATIO_PERCENT..Thresholds.MAX_RATIO_PERCENT step Thresholds.RATIO_STEP_PERCENT).toList()
+        assertEquals(listOf(40, 50, 60, 70, 80, 90, 100), ratios)
+        for (v in ratios) assertEquals(v, SettingsSanitizer.ratioPercent(v))
+    }
+
+    @Test
+    fun t6_fr9_returningFromSettingsKeepsState() = runBlocking {
+        val store = InMemorySettingsPersistence()
+        val draft = MutableSettingsDraft(sizePercent = 140, ratioPercent = 70, side = EdgeSide.LEFT)
+        val snap = draft.snapshot()
+        store.save(snap)
+        assertEquals(snap, store.load())
+    }
+}
