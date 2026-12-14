@@ -82,6 +82,7 @@ object PermissionInspector {
         return isUntrustedSideload(context)
     }
 
+    @android.annotation.SuppressLint("NewApi")
     private fun isUntrustedSideload(context: Context): Boolean {
         return try {
             val appInfo = context.applicationInfo
