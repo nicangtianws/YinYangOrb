@@ -3,6 +3,7 @@ package top.himenosena.yinyangorb.core.session
 import top.himenosena.yinyangorb.core.capture.CaptureCrosshair
 import top.himenosena.yinyangorb.core.capture.CaptureResolution
 import top.himenosena.yinyangorb.core.capture.CaptureTargetResolver
+import top.himenosena.yinyangorb.core.capture.CrosshairGeometry
 import top.himenosena.yinyangorb.core.common.RectD
 import top.himenosena.yinyangorb.core.common.Thresholds
 import top.himenosena.yinyangorb.core.orb.DragMode
@@ -515,9 +516,27 @@ class OrbSession(
         aiming = false
         window.hideAim()
         window.updateBallVisual(OrbVisualState(pressed = true, dragging = true, aiming = false))
-        selectionStartXDp = xDp
-        selectionStartYDp = yDp
-        window.updateSelection(SelectionLayerState(visible = true, rect = RectD(xDp, yDp, xDp, yDp)))
+        // 框选起点为取词定位点（准星位置），而非阴阳玉中心/手指位置。
+        val crosshair = aimCrosshairAt(xDp, yDp)
+        selectionStartXDp = crosshair.xDp
+        selectionStartYDp = crosshair.yDp
+        window.updateSelection(
+            SelectionLayerState(
+                visible = true,
+                rect = RectD(crosshair.xDp, crosshair.yDp, crosshair.xDp, crosshair.yDp)
+            )
+        )
+    }
+
+    private fun aimCrosshairAt(xDp: Float, yDp: Float): CrosshairGeometry {
+        val geo = dragGeometryAt(xDp, yDp)
+        return CaptureCrosshair.compute(
+            centerXDp = geo.centerXDp,
+            centerYDp = geo.centerYDp,
+            diameterDp = geo.diameterDp,
+            screenWidthDp = screen.widthDp,
+            screenHeightDp = screen.heightDp
+        )
     }
 
     private fun enterAimCaptureFromGesture(xDp: Float, yDp: Float, timeMs: Long) {
@@ -532,14 +551,7 @@ class OrbSession(
     }
 
     private fun updateAim(xDp: Float, yDp: Float, timeMs: Long, force: Boolean) {
-        val geo = dragGeometryAt(xDp, yDp)
-        val crosshair = CaptureCrosshair.compute(
-            centerXDp = geo.centerXDp,
-            centerYDp = geo.centerYDp,
-            diameterDp = geo.diameterDp,
-            screenWidthDp = screen.widthDp,
-            screenHeightDp = screen.heightDp
-        )
+        val crosshair = aimCrosshairAt(xDp, yDp)
         if (force || lastCaptureAtMs == Long.MIN_VALUE || timeMs - lastCaptureAtMs >= Thresholds.CAPTURE_THROTTLE_MS) {
             lastCaptureAtMs = timeMs
             readAimTarget(crosshair.xDp, crosshair.yDp)
@@ -579,14 +591,7 @@ class OrbSession(
         @Suppress("UNUSED_VARIABLE")
         val releaseTime = timeMs
         moveBallWithPointer(xDp, yDp)
-        val geo = dragGeometryAt(xDp, yDp)
-        val crosshair = CaptureCrosshair.compute(
-            centerXDp = geo.centerXDp,
-            centerYDp = geo.centerYDp,
-            diameterDp = geo.diameterDp,
-            screenWidthDp = screen.widthDp,
-            screenHeightDp = screen.heightDp
-        )
+        val crosshair = aimCrosshairAt(xDp, yDp)
         val caps = capture.capabilities()
         val read = capture.readNodes()
         lastProtectedPage = read.protectedPage

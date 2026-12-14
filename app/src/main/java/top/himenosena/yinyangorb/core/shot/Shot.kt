@@ -22,7 +22,7 @@ object ScreenshotPathDecider {
 }
 
 /**
- * 停住判定：连续 3000ms 位移 < 10dp 触发进入框选；位移 ≥ 10dp 时重设基准并重新计时。
+ * 停住判定：连续 2000ms 位移 < 10dp 触发进入框选；位移 ≥ 10dp 时重设基准并重新计时。
  * 抬起由调用方 reset() 清零。
  */
 class ShotIdleTracker {

@@ -26,38 +26,38 @@ class CoreShotTest {
     fun t2_idleTrackerTimeAndDistanceBoundaries() {
         val t = ShotIdleTracker()
         t.start(100f, 100f, 0L)
-        assertFalse(t.update(100f, 100f, 2999L))
-        assertTrue(t.update(100f, 100f, 3000L))
+        assertFalse(t.update(100f, 100f, 1999L))
+        assertTrue(t.update(100f, 100f, 2000L))
         // triggered 后保持 true
-        assertTrue(t.update(100f, 100f, 4000L))
+        assertTrue(t.update(100f, 100f, 3000L))
 
-        // 位移 9dp 不重置，持续到 3000ms 触发
+        // 位移 9dp 不重置，持续到 2000ms 触发
         val m9 = ShotIdleTracker()
         m9.start(0f, 0f, 0L)
-        assertFalse(m9.update(9f, 0f, 2999L))
-        assertTrue(m9.update(9f, 0f, 3000L))
+        assertFalse(m9.update(9f, 0f, 1999L))
+        assertTrue(m9.update(9f, 0f, 2000L))
 
         // 位移 10dp / 11dp 重置计时
         for (move in listOf(10f, 11f)) {
             val tracker = ShotIdleTracker()
             tracker.start(0f, 0f, 0L)
-            assertFalse(tracker.update(move, 0f, 3000L))
-            assertFalse(tracker.update(move, 0f, 5999L))
-            assertTrue(tracker.update(move, 0f, 6000L))
+            assertFalse(tracker.update(move, 0f, 2000L))
+            assertFalse(tracker.update(move, 0f, 3999L))
+            assertTrue(tracker.update(move, 0f, 4000L))
         }
 
         // 中途抖动一次后重新计时
         val jitter = ShotIdleTracker()
         jitter.start(0f, 0f, 0L)
-        assertFalse(jitter.update(0f, 0f, 2000L))
-        assertFalse(jitter.update(20f, 0f, 2100L))
-        assertFalse(jitter.update(20f, 0f, 5099L))
-        assertTrue(jitter.update(20f, 0f, 5100L))
+        assertFalse(jitter.update(0f, 0f, 1500L))
+        assertFalse(jitter.update(20f, 0f, 1600L))
+        assertFalse(jitter.update(20f, 0f, 3599L))
+        assertTrue(jitter.update(20f, 0f, 3600L))
 
         jitter.reset()
-        assertFalse(jitter.update(20f, 0f, 5101L))
-        assertFalse(jitter.update(20f, 0f, 8100L))
-        assertTrue(jitter.update(20f, 0f, 8101L))
+        assertFalse(jitter.update(20f, 0f, 3601L))
+        assertFalse(jitter.update(20f, 0f, 5600L))
+        assertTrue(jitter.update(20f, 0f, 5601L))
     }
 
     @Test
@@ -142,11 +142,11 @@ class CoreShotTest {
 
     @Test
     fun fr7_acceptanceAllFiveCriteriaHaveCases() {
-        // 1. 停住满 3s 必进入框选；未满 3s 不进入
+        // 1. 停住满 2s 必进入框选；未满 2s 不进入
         val tracker = ShotIdleTracker()
         tracker.start(0f, 0f, 0L)
-        assertFalse(tracker.update(0f, 0f, 2999L))
-        assertTrue(tracker.update(0f, 0f, 3000L))
+        assertFalse(tracker.update(0f, 0f, 1999L))
+        assertTrue(tracker.update(0f, 0f, 2000L))
         // 2. 框选小于 5dp 不截图
         assertFalse(ShotSelection.isValid(4.9f, 100f))
         assertFalse(ShotSelection.isValid(100f, 4.9f))
