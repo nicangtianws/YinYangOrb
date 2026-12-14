@@ -222,21 +222,15 @@ class OrbSession(
                         window.updateBallVisual(OrbVisualState(pressed = true, dragging = true))
                         moveBallWithPointer(xDp, yDp)
                     }
-                    DragMode.AIM_CAPTURE -> {
-                        state = SessionState.AIM_CAPTURE
-                        dragging = true
-                        aiming = true
-                        idleTracker.start(xDp, yDp, timeMs)
-                        lastCaptureAtMs = Long.MIN_VALUE
-                        window.updateBallVisual(OrbVisualState(pressed = true, dragging = true, aiming = true))
-                        moveBallWithPointer(xDp, yDp)
-                        updateAim(xDp, yDp, timeMs, force = true)
-                    }
+                    DragMode.AIM_CAPTURE -> enterAimCaptureFromGesture(xDp, yDp, timeMs)
                     null -> Unit
                 }
             }
             SessionState.QUICK_GESTURE -> {
                 moveBallWithPointer(xDp, yDp)
+                if (tracker.onMove(xDp, yDp, timeMs) == DragMode.AIM_CAPTURE) {
+                    enterAimCaptureFromGesture(xDp, yDp, timeMs)
+                }
             }
             SessionState.AIM_CAPTURE -> {
                 moveBallWithPointer(xDp, yDp)
@@ -275,8 +269,12 @@ class OrbSession(
                 }
             }
             SessionState.QUICK_GESTURE -> {
-                tracker.onUp(xDp, yDp, timeMs)
-                finishQuickGesture(xDp - pressDownXDp, yDp - pressDownYDp)
+                val outcome = tracker.onUp(xDp, yDp, timeMs)
+                if (outcome is PressOutcome.Drag && outcome.mode == DragMode.AIM_CAPTURE) {
+                    finishAimCapture(xDp, yDp, timeMs)
+                } else {
+                    finishQuickGesture(xDp - pressDownXDp, yDp - pressDownYDp)
+                }
             }
             SessionState.AIM_CAPTURE -> {
                 tracker.onUp(xDp, yDp, timeMs)
@@ -295,6 +293,9 @@ class OrbSession(
     }
 
     fun onTick(timeMs: Long) {
+        if (state == SessionState.QUICK_GESTURE && tracker.onTick(timeMs) == DragMode.AIM_CAPTURE) {
+            enterAimCaptureFromGesture(lastPointerXDp, lastPointerYDp, timeMs)
+        }
         if (state == SessionState.AIM_CAPTURE) {
             if (idleTracker.update(lastPointerXDp, lastPointerYDp, timeMs)) {
                 enterSelecting(lastPointerXDp, lastPointerYDp, timeMs)
@@ -519,13 +520,15 @@ class OrbSession(
         window.updateSelection(SelectionLayerState(visible = true, rect = RectD(xDp, yDp, xDp, yDp)))
     }
 
-    private fun enterAimCaptureAt(xDp: Float, yDp: Float, timeMs: Long) {
+    private fun enterAimCaptureFromGesture(xDp: Float, yDp: Float, timeMs: Long) {
         state = SessionState.AIM_CAPTURE
         dragging = true
         aiming = true
         idleTracker.start(xDp, yDp, timeMs)
         lastCaptureAtMs = Long.MIN_VALUE
         window.updateBallVisual(OrbVisualState(pressed = true, dragging = true, aiming = true))
+        moveBallWithPointer(xDp, yDp)
+        updateAim(xDp, yDp, timeMs, force = true)
     }
 
     private fun updateAim(xDp: Float, yDp: Float, timeMs: Long, force: Boolean) {

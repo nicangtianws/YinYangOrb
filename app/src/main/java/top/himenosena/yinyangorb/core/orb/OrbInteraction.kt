@@ -32,7 +32,8 @@ sealed interface PressOutcome {
  * 按下轨迹判定。
  *
  * - 死区为绝对 dp（默认 12dp），不随球尺寸缩放；落点在死区内才被本追踪器接管。
- * - 首次移出死区那一刻依据按下到该时刻的耗时定态（<500ms 快捷手势，≥500ms 瞄准取词），之后不翻转。
+ * - 首次移出死区时：按下到该时刻 <500ms 进入快捷手势，≥500ms 直接进入瞄准取词；
+ *   快捷手势已开始拖动后，若持续按住/拖动累计满 500ms，则升级为瞄准取词，之后不翻转。
  * - 未移出死区即抬起：<500ms 点击，≥500ms 长按。
  */
 class OrbPressTracker(
@@ -62,7 +63,10 @@ class OrbPressTracker(
         return true
     }
 
-    /** 返回当前模式（未定态时为 null；一旦定态不再改变）。 */
+    /**
+     * 返回当前模式（未定态时为 null）。
+     * 快捷手势在拖动满 500ms 时升级为瞄准取词；已进入瞄准取词后不再改变。
+     */
     fun onMove(pointerXDp: Float, pointerYDp: Float, timeMs: Long): DragMode? {
         if (!isTracking) return null
         if (mode == null) {
@@ -74,6 +78,17 @@ class OrbPressTracker(
                     DragMode.AIM_CAPTURE
                 }
             }
+        } else if (mode == DragMode.QUICK_GESTURE) {
+            onTick(timeMs)
+        }
+        return mode
+    }
+
+    /** 定时检查：快捷手势拖动满 500ms 时升级为瞄准取词（无移动事件也能按时升级）。 */
+    fun onTick(timeMs: Long): DragMode? {
+        if (!isTracking) return null
+        if (mode == DragMode.QUICK_GESTURE && timeMs - downTimeMs >= Thresholds.LONG_PRESS_MS) {
+            mode = DragMode.AIM_CAPTURE
         }
         return mode
     }

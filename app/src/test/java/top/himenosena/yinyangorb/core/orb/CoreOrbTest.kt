@@ -88,19 +88,35 @@ class CoreOrbTest {
     }
 
     @Test
-    fun t4_dragModeDecidedOnceOnFirstExit() {
-        // 400ms 后起拖 → 快捷手势，之后继续移动不变态
-        val quick = OrbPressTracker()
-        assertTrue(quick.onDown(100f, 100f, 100f, 100f, 0L))
-        assertEquals(DragMode.QUICK_GESTURE, quick.onMove(113f, 100f, 400L))
-        assertEquals(DragMode.QUICK_GESTURE, quick.onMove(313f, 100f, 2000L))
-        assertEquals(DragMode.QUICK_GESTURE, quick.mode)
-        val quickOutcome = quick.onUp(313f, 100f, 2000L)
-        assertTrue(quickOutcome is PressOutcome.Drag)
-        assertEquals(DragMode.QUICK_GESTURE, (quickOutcome as PressOutcome.Drag).mode)
-        assertEquals(213f, quickOutcome.totalDxDp, 0.01f)
+    fun t4_quickGestureUpgradesToAimAfterDragging500ms() {
+        // 500ms 内完成拖动并松手 → 快捷手势
+        val fast = OrbPressTracker()
+        assertTrue(fast.onDown(100f, 100f, 100f, 100f, 0L))
+        assertEquals(DragMode.QUICK_GESTURE, fast.onMove(200f, 100f, 100L))
+        val fastOutcome = fast.onUp(200f, 100f, 400L)
+        assertTrue(fastOutcome is PressOutcome.Drag)
+        assertEquals(DragMode.QUICK_GESTURE, (fastOutcome as PressOutcome.Drag).mode)
 
-        // 600ms 后起拖 → 瞄准取词，之后继续移动不变态
+        // 立即起拖后继续拖动累计满 500ms → 升级为瞄准取词
+        val drag = OrbPressTracker()
+        assertTrue(drag.onDown(100f, 100f, 100f, 100f, 0L))
+        assertEquals(DragMode.QUICK_GESTURE, drag.onMove(113f, 100f, 100L))
+        assertEquals(DragMode.QUICK_GESTURE, drag.onMove(200f, 100f, 499L))
+        assertEquals(DragMode.AIM_CAPTURE, drag.onTick(500L))
+        assertEquals(DragMode.AIM_CAPTURE, drag.onMove(313f, 100f, 2000L))
+        val dragOutcome = drag.onUp(313f, 100f, 2000L)
+        assertTrue(dragOutcome is PressOutcome.Drag)
+        assertEquals(DragMode.AIM_CAPTURE, (dragOutcome as PressOutcome.Drag).mode)
+
+        // 即使没有定时 tick，抬起时也已满 500ms，同样判为瞄准取词
+        val upUpgrade = OrbPressTracker()
+        upUpgrade.onDown(100f, 100f, 100f, 100f, 0L)
+        assertEquals(DragMode.QUICK_GESTURE, upUpgrade.onMove(150f, 100f, 100L))
+        val upOutcome = upUpgrade.onUp(150f, 100f, 600L)
+        assertTrue(upOutcome is PressOutcome.Drag)
+        assertEquals(DragMode.AIM_CAPTURE, (upOutcome as PressOutcome.Drag).mode)
+
+        // 600ms 后起拖 → 直接瞄准取词，之后继续移动不变态
         val aim = OrbPressTracker()
         assertTrue(aim.onDown(100f, 100f, 100f, 100f, 0L))
         assertEquals(DragMode.AIM_CAPTURE, aim.onMove(113f, 120f, 600L))

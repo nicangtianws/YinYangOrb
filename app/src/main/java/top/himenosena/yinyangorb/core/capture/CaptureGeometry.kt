@@ -5,7 +5,7 @@ import top.himenosena.yinyangorb.core.common.Thresholds
 
 /**
  * 十字准星几何：
- * 基准点 = 球心偏移 (-(球径/2 + 15dp), -(球径/2 + 15dp))。
+ * 基准点 = 球心偏移 (-(球径/2 + 20dp), -(球径/2 + 20dp))，准星尺寸 10dp。
  * 距右/下边缘 100dp 内时按进入深度线性向屏内偏移，贴边停止；最终裁剪到屏幕内（准星完整可见）。
  */
 object CaptureCrosshair {

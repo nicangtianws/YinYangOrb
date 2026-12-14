@@ -131,13 +131,13 @@ class CoreCaptureTest {
     @Test
     fun t6_crosshairOffsetAndEdgeProgressiveOffset() {
         val center = CaptureCrosshair.compute(500f, 500f, 50f, 1000f, 2000f)
-        assertEquals(500f - 25f - 15f, center.xDp, 0.001f)
-        assertEquals(500f - 25f - 15f, center.yDp, 0.001f)
-        assertEquals(5f, center.sizeDp, 0f)
+        assertEquals(500f - 25f - 20f, center.xDp, 0.001f)
+        assertEquals(500f - 25f - 20f, center.yDp, 0.001f)
+        assertEquals(10f, center.sizeDp, 0f)
 
         // 距右 101/100/99dp：仅 99 产生 +1dp 渐进偏移
         fun crosshairByRightMargin(margin: Float): CrosshairGeometry {
-            val cx = 1000f - margin + 40f
+            val cx = 1000f - margin + 45f
             return CaptureCrosshair.compute(cx, 500f, 50f, 1000f, 2000f)
         }
         val m101 = crosshairByRightMargin(101f)
@@ -149,7 +149,7 @@ class CoreCaptureTest {
 
         // 距下 101/100/99dp
         fun crosshairByBottomMargin(margin: Float): CrosshairGeometry {
-            val cy = 2000f - margin + 40f
+            val cy = 2000f - margin + 45f
             return CaptureCrosshair.compute(500f, cy, 50f, 1000f, 2000f)
         }
         assertEquals(1899f, crosshairByBottomMargin(101f).yDp, 0.001f)
@@ -158,8 +158,8 @@ class CoreCaptureTest {
 
         // 推到最右/最下时被 clamp 在屏幕内（准星完整可见）
         val clamped = CaptureCrosshair.compute(1500f, 2500f, 50f, 1000f, 2000f)
-        assertEquals(1000f - 2.5f, clamped.xDp, 0.001f)
-        assertEquals(2000f - 2.5f, clamped.yDp, 0.001f)
+        assertEquals(1000f - 5f, clamped.xDp, 0.001f)
+        assertEquals(2000f - 5f, clamped.yDp, 0.001f)
     }
 
     @Test
@@ -212,9 +212,9 @@ class CoreCaptureTest {
     @Test
     fun fr5_acceptanceCrosshairAtTopLeftOffset() {
         val g = CaptureCrosshair.compute(300f, 600f, 100f, 1080f, 2400f)
-        assertEquals(300f - 50f - 15f, g.xDp, 0.001f)
-        assertEquals(600f - 50f - 15f, g.yDp, 0.001f)
-        assertEquals(5f, g.sizeDp, 0f)
+        assertEquals(300f - 50f - 20f, g.xDp, 0.001f)
+        assertEquals(600f - 50f - 20f, g.yDp, 0.001f)
+        assertEquals(10f, g.sizeDp, 0f)
     }
 
     @Test

@@ -275,8 +275,60 @@ class CoreSessionTest {
         assertEquals(2, env.capture.readCount)
         assertEquals(3, env.window.aimCalls)
         assertNotNull(env.window.lastAim)
-        assertEquals(env.window.lastAim!!.crosshairXDp, 870f - 40f, 0.001f)
-        assertEquals(env.window.lastAim!!.crosshairYDp, 870f - 40f, 0.001f)
+        assertEquals(env.window.lastAim!!.crosshairXDp, 870f - 45f, 0.001f)
+        assertEquals(env.window.lastAim!!.crosshairYDp, 870f - 45f, 0.001f)
+    }
+
+    @Test
+    fun t4_immediateDragUpgradesToAimAt500msAndShowsResult() {
+        // 立即起拖 100ms → 快捷手势；拖动满 500ms → 升级瞄准，不再执行导航
+        val env = Env()
+        env.capture.nodes = listOf(env.node("Hello"))
+        env.pressAtCenter(0L)
+        env.session.onPointerMove(900f, 900f, 100L)
+        assertEquals(SessionState.QUICK_GESTURE, env.session.state)
+        env.session.onTick(499L)
+        assertEquals(SessionState.QUICK_GESTURE, env.session.state)
+        assertFalse(env.window.aimVisible)
+        env.session.onTick(500L)
+        assertEquals(SessionState.AIM_CAPTURE, env.session.state)
+        assertTrue(env.window.aimVisible)
+        runBlocking { env.session.onPointerUp(900f, 900f, 600L) }
+        assertEquals(SessionState.RESULT_PANEL, env.session.state)
+        assertEquals("Hello", env.session.currentResult?.text)
+        assertTrue(env.capture.navCalls.isEmpty())
+
+        // 拖动过程中随手指移动触发升级
+        val moveEnv = Env()
+        moveEnv.capture.nodes = listOf(moveEnv.node("Move"))
+        moveEnv.pressAtCenter(0L)
+        moveEnv.session.onPointerMove(900f, 900f, 100L)
+        assertEquals(SessionState.QUICK_GESTURE, moveEnv.session.state)
+        moveEnv.session.onPointerMove(890f, 890f, 520L)
+        assertEquals(SessionState.AIM_CAPTURE, moveEnv.session.state)
+        runBlocking { moveEnv.session.onPointerUp(890f, 890f, 620L) }
+        assertEquals(SessionState.RESULT_PANEL, moveEnv.session.state)
+        assertEquals("Move", moveEnv.session.currentResult?.text)
+
+        // 无 tick/无新 move，抬起时已满 500ms 也按瞄准处理
+        val upEnv = Env()
+        upEnv.capture.nodes = listOf(upEnv.node("Up"))
+        upEnv.pressAtCenter(0L)
+        upEnv.session.onPointerMove(900f, 900f, 100L)
+        assertEquals(SessionState.QUICK_GESTURE, upEnv.session.state)
+        runBlocking { upEnv.session.onPointerUp(900f, 900f, 600L) }
+        assertEquals(SessionState.RESULT_PANEL, upEnv.session.state)
+        assertEquals("Up", upEnv.session.currentResult?.text)
+
+        // 500ms 内松手仍是快捷手势，不进入瞄准
+        val quickEnv = Env()
+        quickEnv.pressAtCenter(0L)
+        quickEnv.session.onPointerMove(centerX, centerY - 150f, 100L)
+        assertEquals(SessionState.QUICK_GESTURE, quickEnv.session.state)
+        runBlocking { quickEnv.session.onPointerUp(centerX, centerY - 150f, 400L) }
+        assertEquals(SessionState.IDLE, quickEnv.session.state)
+        assertEquals(listOf(NavigationIntent.OPEN_APP), quickEnv.capture.navCalls)
+        assertFalse(quickEnv.window.aimVisible)
     }
 
     // ----------------------------------------------------------------- T5

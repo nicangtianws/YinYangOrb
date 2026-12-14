@@ -24,8 +24,8 @@ object Thresholds {
     const val REBOUND_CONTROL_Y2: Float = 1f
 
     // 取词几何
-    const val CROSSHAIR_OFFSET_DP: Float = 15f
-    const val CROSSHAIR_SIZE_DP: Float = 5f
+    const val CROSSHAIR_OFFSET_DP: Float = 20f
+    const val CROSSHAIR_SIZE_DP: Float = 10f
     const val CROSSHAIR_EDGE_ZONE_DP: Float = 100f
 
     // 窗口与手势排除

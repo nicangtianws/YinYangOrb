@@ -55,7 +55,7 @@ fun OrbBallContent(
     }
 }
 
-/** 瞄准层：5dp 十字准星 + 目标红框（裁剪后的可见矩形）。 */
+/** 瞄准层：10dp 十字准星 + 目标红框（裁剪后的可见矩形）。 */
 @Composable
 fun AimOverlayContent(
     state: AimOverlayUiState,
