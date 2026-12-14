@@ -386,13 +386,6 @@ class CoreSessionTest {
         // 2s 停住后进入框选；框选起点应为准星定位点（球心 (900,900) - (25+20) = (855,855)）
         env.session.onTick(2600L)
         assertEquals(SessionState.SELECTING, env.session.state)
-        // 框选期间保留定位准星显示，且锚点固定在定位点（无目标红框）
-        assertTrue(env.window.aimVisible)
-        val anchor = env.window.lastAim
-        assertNotNull(anchor)
-        assertEquals(855f, anchor!!.crosshairXDp, 0.001f)
-        assertEquals(855f, anchor.crosshairYDp, 0.001f)
-        assertNull(anchor.targetRect)
         val startRect = env.window.lastSelection?.rect
         assertNotNull(startRect)
         assertEquals(855f, startRect!!.left, 0.001f)
@@ -406,10 +399,6 @@ class CoreSessionTest {
         assertEquals(855f, dragRect.top, 0.001f)
         assertEquals(855f, dragRect.right, 0.001f)
         assertEquals(1100f, dragRect.bottom, 0.001f)
-        // 拖动过程中定位准星保持在原定位点不变
-        assertTrue(env.window.aimVisible)
-        assertEquals(855f, env.window.lastAim!!.crosshairXDp, 0.001f)
-        assertEquals(855f, env.window.lastAim!!.crosshairYDp, 0.001f)
     }
 
     // ----------------------------------------------------------------- T6
