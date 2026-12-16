@@ -7,7 +7,7 @@
 
 - [x] 00 bootstrap — 工程骨架与构建（5 任务）｜无前置 → `00-bootstrap.md`
 - [x] MD-4 core-settings — 设置模型（6 任务）｜前置：bootstrap → `core-settings.md`
-- [x] MD-1 core-orb — 球交互与手势（8 任务；另有「触控热区」调整方案已写入文档，代码按要求暂未改）｜前置：core-settings → `core-orb.md`
+- [x] MD-1 core-orb — 球交互与手势（8 任务；另有「触控热区」实现已并入）｜前置：core-settings → `core-orb.md`
 - [x] MD-2 core-capture — 取词与文本规整（7 任务）｜前置：无 → `core-capture.md`
 - [x] MD-3 core-shot — 截图与识别（6 任务）｜前置：core-settings → `core-shot.md`
 - [x] MD-5 core-session — 会话编排（8 任务）｜前置：orb / capture / shot → `core-session.md`
@@ -57,6 +57,6 @@
 ## 收口记录
 
 - 全量命令：`./gradlew clean :app:assembleDebug :app:testDebugUnitTest :app:check` → BUILD SUCCESSFUL
-- 单测：97 个用例全部通过（A 档 63、B 档 33、MockK 冒烟 1）
+- 单测：98 个用例全部通过（A 档 64、B 档 33、MockK 冒烟 1）
 - 静态检查：`checkCoreNoAndroid` / `checkPlatformNoThresholds` / `checkUiNoPlatform` 全绿，并已做“故意写坏 → 变红 → 撤回”验证
 - 设备验证：模拟器 API 36（1280×2856，x86_64）与真机 Pixel 9 Pro API 36（960×2142，arm64-v8a）均完成安装、主页、授权、悬浮球、取词、截图 OCR、保存、手势验证；详见 `doc/report/`

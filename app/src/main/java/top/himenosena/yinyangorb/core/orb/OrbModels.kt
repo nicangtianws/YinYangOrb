@@ -50,6 +50,35 @@ data class OrbGeometry(
             right = centerXDp + radiusDp,
             bottom = centerYDp + radiusDp
         )
+
+    /**
+     * 触控热区：可见球体四周扩展 12dp 死区，贴边侧再向屏内延伸 8dp，
+     * 与手势排除矩形一致；保证整个球体与屏幕边缘球位置可按下，且不留系统排除但应用不接收的空白带。
+     */
+    val hitZoneRect: RectD
+        get() {
+            val visible = visibleRect
+            if (visible.isEmpty) return RectD.EMPTY
+            var left = visible.left - Thresholds.DEAD_ZONE_DP
+            var top = visible.top - Thresholds.DEAD_ZONE_DP
+            var right = visible.right + Thresholds.DEAD_ZONE_DP
+            var bottom = visible.bottom + Thresholds.DEAD_ZONE_DP
+            when (side) {
+                EdgeSide.RIGHT -> left -= Thresholds.EXCLUSION_EXTENSION_DP
+                EdgeSide.LEFT -> right += Thresholds.EXCLUSION_EXTENSION_DP
+            }
+            left = left.coerceIn(0f, screenWidthDp)
+            right = right.coerceIn(0f, screenWidthDp)
+            top = top.coerceIn(0f, screenHeightDp)
+            bottom = bottom.coerceIn(0f, screenHeightDp)
+            return RectD(left, top, right, bottom)
+        }
+
+    fun hitZoneContains(xDp: Float, yDp: Float): Boolean {
+        val zone = hitZoneRect
+        if (zone.isEmpty) return false
+        return xDp >= zone.left && xDp <= zone.right && yDp >= zone.top && yDp <= zone.bottom
+    }
 }
 
 object OrbGeometryCalculator {

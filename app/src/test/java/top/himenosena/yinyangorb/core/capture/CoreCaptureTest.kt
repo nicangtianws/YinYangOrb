@@ -1,4 +1,4 @@
-package top.himenosena.yinyangorb.core.capture
+﻿package top.himenosena.yinyangorb.core.capture
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -200,11 +200,11 @@ class CoreCaptureTest {
     fun fr5_acceptancePressBoundaryAimOnlyAfter500ms() {
         // 按住 <500ms 起拖不进入取词
         val quick = OrbPressTracker()
-        quick.onDown(0f, 0f, 0f, 0f, 0L)
+        quick.onDown(0f, 0f, 0L)
         assertEquals(top.himenosena.yinyangorb.core.orb.DragMode.QUICK_GESTURE, quick.onMove(20f, 0f, 499L))
         // ≥500ms 起拖必进入取词
         val aim = OrbPressTracker()
-        aim.onDown(0f, 0f, 0f, 0f, 0L)
+        aim.onDown(0f, 0f, 0L)
         assertEquals(top.himenosena.yinyangorb.core.orb.DragMode.AIM_CAPTURE, aim.onMove(20f, 0f, 500L))
         assertTrue(quick.onUp(20f, 0f, 499L) is PressOutcome.Drag)
     }

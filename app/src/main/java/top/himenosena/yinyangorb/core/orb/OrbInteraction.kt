@@ -31,8 +31,8 @@ sealed interface PressOutcome {
 /**
  * 按下轨迹判定。
  *
- * - 死区为绝对 dp（默认 12dp），不随球尺寸缩放；落点在死区内才被本追踪器接管。
- * - 首次移出死区时：按下到该时刻 <500ms 进入快捷手势，≥500ms 直接进入瞄准取词；
+ * - 按下是否落在触控热区由 [OrbGeometry.hitZoneContains] 判定；本追踪器接管后只负责位移死区与时长分界。
+ * - 死区为绝对 dp（默认 12dp），不随球尺寸缩放；首次移出死区时：按下到该时刻 <500ms 进入快捷手势，≥500ms 直接进入瞄准取词；
  *   快捷手势已开始拖动后，若持续按住/拖动累计满 500ms，则升级为瞄准取词，之后不翻转。
  * - 未移出死区即抬起：<500ms 点击，≥500ms 长按。
  */
@@ -49,12 +49,7 @@ class OrbPressTracker(
     private var downYDp: Float = 0f
     private var downTimeMs: Long = 0L
 
-    fun onDown(pointerXDp: Float, pointerYDp: Float, ballCenterXDp: Float, ballCenterYDp: Float, timeMs: Long): Boolean {
-        val distance = hypot(pointerXDp - ballCenterXDp, pointerYDp - ballCenterYDp)
-        if (distance > deadZoneDp) {
-            reset()
-            return false
-        }
+    fun onDown(pointerXDp: Float, pointerYDp: Float, timeMs: Long): Boolean {
         isTracking = true
         mode = null
         downXDp = pointerXDp

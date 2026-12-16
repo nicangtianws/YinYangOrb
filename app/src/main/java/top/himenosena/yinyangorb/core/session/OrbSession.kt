@@ -109,10 +109,9 @@ class OrbSession(
     private var aimProtected = false
     private var lastProtectedPage = false
 
-    // 取词停留判定（1s）：进入取词模式后保持位移 <10dp 且目标不变，达到阈值后目标框变橙、松手才取词。
+    // 取词停留判定（500ms）：进入取词模式后保持位移 <10dp 且目标不变，达到阈值后目标框变橙、松手才取词。
     private var aimConfirmed = false
     private var aimConfirmedResolution: CaptureResolution? = null
-    private var aimConfirmedProtected = false
     private var aimDwellAnchorXDp = 0f
     private var aimDwellAnchorYDp = 0f
     private var aimDwellStartMs = 0L
@@ -186,10 +185,9 @@ class OrbSession(
         if (state != SessionState.IDLE) return false
 
         val idle = idleGeometry()
-        // 半隐藏时球心可能略微在屏外，触摸判定锚点收敛到屏内最近点，保证可见部分可点按。
-        val anchorX = idle.centerXDp.coerceIn(0f, screen.widthDp)
-        val anchorY = idle.centerYDp.coerceIn(0f, screen.heightDp)
-        if (!tracker.onDown(xDp, yDp, anchorX, anchorY, timeMs)) return false
+        // 触控热区 = 可见球体 + 12dp 死区 + 贴边侧向屏内 8dp 延伸；覆盖整个球体与屏幕边缘球位置。
+        if (!idle.hitZoneContains(xDp, yDp)) return false
+        if (!tracker.onDown(xDp, yDp, timeMs)) return false
 
         state = SessionState.PRESSED
         lastPointerXDp = xDp
@@ -590,7 +588,6 @@ class OrbSession(
     private fun startAimDwell(xDp: Float, yDp: Float, timeMs: Long) {
         aimConfirmed = false
         aimConfirmedResolution = null
-        aimConfirmedProtected = false
         aimDwellAnchorXDp = xDp
         aimDwellAnchorYDp = yDp
         aimDwellStartMs = timeMs
@@ -602,7 +599,6 @@ class OrbSession(
     private fun resetAimDwell() {
         aimConfirmed = false
         aimConfirmedResolution = null
-        aimConfirmedProtected = false
         aimDwellAnchorXDp = 0f
         aimDwellAnchorYDp = 0f
         aimDwellStartMs = 0L
@@ -649,15 +645,16 @@ class OrbSession(
                 aimDwellStartMs = timeMs
                 aimConfirmed = false
                 aimConfirmedResolution = null
-                aimConfirmedProtected = false
                 aimDwellTarget = aimResolution
                 aimDwellProtected = aimProtected
             }
         }
-        if (!aimConfirmed && timeMs - aimDwellStartMs >= Thresholds.AIM_TO_CAPTURE_MS) {
+        if (!aimConfirmed &&
+            aimResolution != null &&
+            timeMs - aimDwellStartMs >= Thresholds.AIM_TO_CAPTURE_MS
+        ) {
             aimConfirmed = true
             aimConfirmedResolution = aimResolution
-            aimConfirmedProtected = aimProtected
         }
     }
 
@@ -681,16 +678,13 @@ class OrbSession(
     }
 
     private fun finishAimCapture(xDp: Float, yDp: Float) {
-        moveBallWithPointer(xDp, yDp)
-        val text: String
-        val hint: PanelHint?
-        if (aimConfirmedProtected) {
-            text = ""
-            hint = PanelHint.PROTECTED_PAGE
-        } else {
-            text = aimConfirmedResolution?.text ?: ""
-            hint = null
+        val resolution = aimConfirmedResolution
+        if (resolution == null) {
+            // 未找到取词目标（空区域/受保护页面）：不弹出取词框
+            cancelAimCapture(xDp, yDp)
+            return
         }
+        moveBallWithPointer(xDp, yDp)
 
         window.hideAim()
         pressingExpanded = false
@@ -705,8 +699,8 @@ class OrbSession(
         window.updateBallVisual(OrbVisualState())
 
         val result = ResultPanelViewState(
-            text = text,
-            hint = hint,
+            text = resolution.text,
+            hint = null,
             image = null,
             canSave = false,
             saved = false

@@ -9,7 +9,7 @@ object Thresholds {
     // 交互阈值
     const val DEAD_ZONE_DP: Float = 12f
     const val LONG_PRESS_MS: Long = 500L
-    const val AIM_TO_CAPTURE_MS: Long = 1000L
+    const val AIM_TO_CAPTURE_MS: Long = 500L
     const val AIM_TO_SELECT_MS: Long = 2000L
     const val SELECT_MOVE_DP: Float = 10f
     const val SELECT_MIN_DP: Float = 10f

@@ -1,4 +1,4 @@
-package top.himenosena.yinyangorb.core.orb
+﻿package top.himenosena.yinyangorb.core.orb
 
 import kotlin.math.cos
 import kotlin.math.sin
@@ -8,6 +8,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.himenosena.yinyangorb.core.common.RectD
 import top.himenosena.yinyangorb.core.settings.EdgeSide
 import top.himenosena.yinyangorb.core.settings.OrbHeightSlot
 import top.himenosena.yinyangorb.core.settings.SettingsSnapshot
@@ -66,32 +67,28 @@ class CoreOrbTest {
     }
 
     @Test
-    fun t3_deadZoneLandingAndDurationClassification() {
-        // 落点距离：0/6/12 在死区内，13 不接管
+    fun t3_pressOutcomeDurationClassification() {
         for (distance in listOf(0f, 6f, 12f)) {
             for (duration in listOf(199L, 499L)) {
                 val t = OrbPressTracker()
-                assertTrue(t.onDown(100f + distance, 100f, 100f, 100f, 0L))
+                assertTrue(t.onDown(100f + distance, 100f, 0L))
                 val out = t.onUp(100f + distance, 100f, duration)
                 assertEquals(PressOutcome.Click, out)
             }
             for (duration in listOf(500L, 501L)) {
                 val t = OrbPressTracker()
-                assertTrue(t.onDown(100f - distance, 100f, 100f, 100f, 1000L))
+                assertTrue(t.onDown(100f - distance, 100f, 1000L))
                 val out = t.onUp(100f - distance, 100f, 1000L + duration)
                 assertEquals(PressOutcome.LongPress, out)
             }
         }
-        val outside = OrbPressTracker()
-        assertFalse(outside.onDown(113f, 100f, 100f, 100f, 0L))
-        assertEquals(PressOutcome.None, outside.onUp(113f, 100f, 100L))
     }
 
     @Test
     fun t4_quickGestureUpgradesToAimAfterDragging500ms() {
         // 500ms 内完成拖动并松手 → 快捷手势
         val fast = OrbPressTracker()
-        assertTrue(fast.onDown(100f, 100f, 100f, 100f, 0L))
+        assertTrue(fast.onDown(100f, 100f, 0L))
         assertEquals(DragMode.QUICK_GESTURE, fast.onMove(200f, 100f, 100L))
         val fastOutcome = fast.onUp(200f, 100f, 400L)
         assertTrue(fastOutcome is PressOutcome.Drag)
@@ -99,7 +96,7 @@ class CoreOrbTest {
 
         // 立即起拖后继续拖动累计满 500ms → 升级为瞄准取词
         val drag = OrbPressTracker()
-        assertTrue(drag.onDown(100f, 100f, 100f, 100f, 0L))
+        assertTrue(drag.onDown(100f, 100f, 0L))
         assertEquals(DragMode.QUICK_GESTURE, drag.onMove(113f, 100f, 100L))
         assertEquals(DragMode.QUICK_GESTURE, drag.onMove(200f, 100f, 499L))
         assertEquals(DragMode.AIM_CAPTURE, drag.onTick(500L))
@@ -110,7 +107,7 @@ class CoreOrbTest {
 
         // 即使没有定时 tick，抬起时也已满 500ms，同样判为瞄准取词
         val upUpgrade = OrbPressTracker()
-        upUpgrade.onDown(100f, 100f, 100f, 100f, 0L)
+        upUpgrade.onDown(100f, 100f, 0L)
         assertEquals(DragMode.QUICK_GESTURE, upUpgrade.onMove(150f, 100f, 100L))
         val upOutcome = upUpgrade.onUp(150f, 100f, 600L)
         assertTrue(upOutcome is PressOutcome.Drag)
@@ -118,7 +115,7 @@ class CoreOrbTest {
 
         // 600ms 后起拖 → 直接瞄准取词，之后继续移动不变态
         val aim = OrbPressTracker()
-        assertTrue(aim.onDown(100f, 100f, 100f, 100f, 0L))
+        assertTrue(aim.onDown(100f, 100f, 0L))
         assertEquals(DragMode.AIM_CAPTURE, aim.onMove(113f, 120f, 600L))
         assertEquals(DragMode.AIM_CAPTURE, aim.onMove(300f, 400f, 3000L))
         assertEquals(DragMode.AIM_CAPTURE, aim.mode)
@@ -127,16 +124,16 @@ class CoreOrbTest {
     @Test
     fun t4_exactly500msExitIsAimAndJustBelowIsQuick() {
         val atBoundary = OrbPressTracker()
-        atBoundary.onDown(0f, 0f, 0f, 0f, 0L)
+        atBoundary.onDown(0f, 0f, 0L)
         assertEquals(DragMode.AIM_CAPTURE, atBoundary.onMove(13f, 0f, 500L))
 
         val justBelow = OrbPressTracker()
-        justBelow.onDown(0f, 0f, 0f, 0f, 0L)
+        justBelow.onDown(0f, 0f, 0L)
         assertEquals(DragMode.QUICK_GESTURE, justBelow.onMove(13f, 0f, 499L))
 
         // 死区内移动不触发起拖
         val inside = OrbPressTracker()
-        inside.onDown(0f, 0f, 0f, 0f, 0L)
+        inside.onDown(0f, 0f, 0L)
         assertNull(inside.onMove(12f, 0f, 1000L))
     }
 
@@ -302,21 +299,53 @@ class CoreOrbTest {
     }
 
     @Test
-    fun fr3_deadZoneIndependentOfBallSize() {
+    fun fr3_hitZoneCoversWholeBallAndEdgesAndDeadzoneIndependentOfBallSize() {
+        // 完整球（100%）右贴边：可见球 (950,975)-(1000,1025)，热区 (930,963)-(1000,1037)
+        val full = OrbGeometryCalculator.compute(snapshot(size = 100), screen)
+        assertEquals(RectD(930f, 963f, 1000f, 1037f), full.hitZoneRect)
+        assertTrue(full.hitZoneContains(975f, 1000f))
+        assertTrue(full.hitZoneContains(952f, 1000f))
+        assertTrue(full.hitZoneContains(1000f, 1000f))
+        assertTrue(full.hitZoneContains(930f, 963f))
+        assertFalse(full.hitZoneContains(929.9f, 1000f))
+        assertFalse(full.hitZoneContains(975f, 962.9f))
+
+        // 半隐藏 40%：球心 x=1005，可见球 (980,975)-(1000,1025)，热区 (960,963)-(1000,1037)
+        val half = OrbGeometryCalculator.compute(snapshot(size = 100, ratio = 40), screen)
+        assertEquals(RectD(960f, 963f, 1000f, 1037f), half.hitZoneRect)
+        assertTrue(half.hitZoneContains(1000f, 1000f))
+        assertTrue(half.hitZoneContains(985f, 1000f))
+        assertTrue(half.hitZoneContains(960f, 1000f))
+        assertFalse(half.hitZoneContains(959.9f, 1000f))
+
+        // 左贴边对称：可见球 (0,975)-(50,1025)，热区 (0,963)-(70,1037)
+        val left = OrbGeometryCalculator.compute(snapshot(size = 100, side = EdgeSide.LEFT), screen)
+        assertEquals(RectD(0f, 963f, 70f, 1037f), left.hitZoneRect)
+        assertTrue(left.hitZoneContains(0f, 1000f))
+        assertTrue(left.hitZoneContains(70f, 1000f))
+        assertFalse(left.hitZoneContains(70.1f, 1000f))
+
+        // 60% / 200% 尺寸下整个球体可见区域都在热区内
+        for (size in listOf(60, 200)) {
+            val g = OrbGeometryCalculator.compute(snapshot(size = size), screen)
+            assertTrue(g.hitZoneContains(g.centerXDp, g.centerYDp))
+            assertTrue(g.hitZoneContains(g.visibleRect.left + 0.1f, g.centerYDp))
+            assertTrue(g.hitZoneContains(g.visibleRect.right - 0.1f, g.centerYDp))
+        }
+
+        // 位移死区仍为绝对 12dp，不随尺寸缩放：12dp 内不定态，13dp 起拖
         for (size in listOf(60, 200)) {
             val tracker = OrbPressTracker()
-            // 死区为绝对 12dp：13dp 不接管，12dp 接管
-            assertFalse(tracker.onDown(113f, 0f, 100f, 0f, 0L))
-            assertTrue(tracker.onDown(112f, 0f, 100f, 0f, 0L))
-            assertEquals(PressOutcome.Click, tracker.onUp(112f, 0f, 100L))
-            assertTrue(size == 60 || size == 200)
+            tracker.onDown(0f, 0f, 0L)
+            assertNull(tracker.onMove(12f, 0f, 100L))
+            assertEquals(DragMode.QUICK_GESTURE, tracker.onMove(13f, 0f, 100L))
         }
     }
 
     @Test
     fun fr4_cancelEndsTrackingWithoutOutcome() {
         val tracker = OrbPressTracker()
-        tracker.onDown(0f, 0f, 0f, 0f, 0L)
+        tracker.onDown(0f, 0f, 0L)
         assertEquals(DragMode.QUICK_GESTURE, tracker.onMove(20f, 0f, 100L))
         tracker.onCancel()
         assertFalse(tracker.isTracking)
