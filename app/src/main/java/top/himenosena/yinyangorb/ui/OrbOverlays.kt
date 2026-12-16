@@ -55,14 +55,14 @@ fun OrbBallContent(
     }
 }
 
-/** 瞄准层：10dp 十字准星 + 目标红框（裁剪后的可见矩形）。 */
+/** 瞄准层：10dp 十字准星 + 目标框（未达停留时红框，停留达标后橙框高亮）。 */
 @Composable
 fun AimOverlayContent(
     state: AimOverlayUiState,
     modifier: Modifier = Modifier
 ) {
     val crosshairColor = MaterialTheme.colorScheme.primary
-    val boxColor = Color(0xFFE53935)
+    val boxColor = if (state.targetConfirmed) Color(0xFFFF9800) else Color(0xFFE53935)
     Canvas(modifier = modifier.fillMaxSize().testTag("aim_layer")) {
         if (!state.visible) return@Canvas
         val half = state.crosshairSizeDp * density / 2f

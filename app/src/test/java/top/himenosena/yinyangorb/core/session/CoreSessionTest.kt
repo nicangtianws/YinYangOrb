@@ -88,7 +88,8 @@ class CoreSessionTest {
         fun resultViaAim() {
             capture.nodes = listOf(node())
             enterAim()
-            runBlocking { session.onPointerUp(900f, 900f, 700L) }
+            session.onTick(1600L)
+            runBlocking { session.onPointerUp(900f, 900f, 1700L) }
             assertEquals(SessionState.RESULT_PANEL, session.state)
         }
     }
@@ -104,7 +105,8 @@ class CoreSessionTest {
         env.session.onPointerMove(900f, 900f, 600L)
         assertEquals(SessionState.AIM_CAPTURE, env.session.state)
         assertTrue(env.window.aimVisible)
-        runBlocking { env.session.onPointerUp(900f, 900f, 700L) }
+        // 停留满 1s 后松手才取词；抬起时补判停留
+        runBlocking { env.session.onPointerUp(900f, 900f, 1600L) }
         assertEquals(SessionState.RESULT_PANEL, env.session.state)
         assertTrue(env.window.resultVisible)
         assertEquals("Hello", env.window.lastResult?.text)
@@ -133,7 +135,8 @@ class CoreSessionTest {
         env.pressAtCenter(1000L)
         env.session.onPointerMove(900f, 900f, 1600L)
         seen += env.session.state
-        runBlocking { env.session.onPointerUp(900f, 900f, 1700L) }
+        env.session.onTick(2600L)
+        runBlocking { env.session.onPointerUp(900f, 900f, 2700L) }
         seen += env.session.state
         runBlocking { env.session.onResultAction(ResultAction.CLOSE) }
         seen += env.session.state
@@ -236,14 +239,16 @@ class CoreSessionTest {
         val env = Env()
         env.capture.nodes = listOf(env.node("Hello"))
         env.enterAim()
-        runBlocking { env.session.onPointerUp(900f, 900f, 700L) }
+        env.session.onTick(1600L)
+        runBlocking { env.session.onPointerUp(900f, 900f, 1700L) }
         assertEquals(SessionState.RESULT_PANEL, env.session.state)
         assertEquals("Hello", env.session.currentResult?.text)
         assertNull(env.session.currentResult?.hint)
 
         val emptyEnv = Env()
         emptyEnv.enterAim()
-        runBlocking { emptyEnv.session.onPointerUp(900f, 900f, 700L) }
+        emptyEnv.session.onTick(1600L)
+        runBlocking { emptyEnv.session.onPointerUp(900f, 900f, 1700L) }
         assertEquals(SessionState.RESULT_PANEL, emptyEnv.session.state)
         assertEquals("", emptyEnv.session.currentResult?.text)
         assertNull(emptyEnv.session.currentResult?.hint)
@@ -253,7 +258,8 @@ class CoreSessionTest {
         protectedEnv.capture.protectedPage = true
         protectedEnv.capture.nodes = listOf(protectedEnv.node("不可读"))
         protectedEnv.enterAim()
-        runBlocking { protectedEnv.session.onPointerUp(900f, 900f, 700L) }
+        protectedEnv.session.onTick(1600L)
+        runBlocking { protectedEnv.session.onPointerUp(900f, 900f, 1700L) }
         assertEquals(SessionState.RESULT_PANEL, protectedEnv.session.state)
         assertEquals("", protectedEnv.session.currentResult?.text)
         assertEquals(PanelHint.PROTECTED_PAGE, protectedEnv.session.currentResult?.hint)
@@ -280,6 +286,67 @@ class CoreSessionTest {
     }
 
     @Test
+    fun t4_aimDwellTurnsTargetOrangeAt1sAndScreenshotAt2sDoesNotConflict() = runBlocking {
+        // 停留不足 1s：红框；满 1s：橙框（targetConfirmed=true）；松手取词
+        val env = Env()
+        env.capture.nodes = listOf(env.node("Hello"))
+        env.pressAtCenter(0L)
+        env.session.onPointerMove(900f, 900f, 600L)
+        assertEquals(SessionState.AIM_CAPTURE, env.session.state)
+        assertFalse(env.window.lastAim!!.targetConfirmed)
+        assertNotNull(env.window.lastAim!!.targetRect)
+        env.session.onTick(1599L)
+        assertFalse(env.window.lastAim!!.targetConfirmed)
+        env.session.onTick(1600L)
+        assertTrue(env.window.lastAim!!.targetConfirmed)
+        assertNotNull(env.window.lastAim!!.targetRect)
+        env.session.onPointerUp(900f, 900f, 1650L)
+        assertEquals(SessionState.RESULT_PANEL, env.session.state)
+        assertEquals("Hello", env.session.currentResult?.text)
+
+        // 1s 橙框后继续停住到 2s：进入截图框选，取词与截图不冲突
+        val sel = Env()
+        sel.capture.nodes = listOf(sel.node("Hello"))
+        sel.pressAtCenter(0L)
+        sel.session.onPointerMove(900f, 900f, 600L)
+        sel.session.onTick(1600L)
+        assertTrue(sel.window.lastAim!!.targetConfirmed)
+        sel.session.onTick(2600L)
+        assertEquals(SessionState.SELECTING, sel.session.state)
+        assertNotNull(sel.window.lastAim)
+        assertNull(sel.window.lastAim!!.targetRect)
+        assertFalse(sel.window.lastAim!!.targetConfirmed)
+
+        // 不足 1s 松手：不取词、不弹取词框，回弹待机并释放资源
+        val early = Env()
+        early.capture.nodes = listOf(early.node("Hello"))
+        early.pressAtCenter(0L)
+        early.session.onPointerMove(900f, 900f, 600L)
+        early.session.onPointerUp(900f, 900f, 1599L)
+        assertEquals(SessionState.IDLE, early.session.state)
+        assertFalse(early.window.resultVisible)
+        assertFalse(early.window.aimVisible)
+        assertEquals(OrbRebound.paramsFor(ReboundTrigger.CAPTURE_END), early.window.lastReboundParams)
+        assertEquals(1, early.capture.releaseCalls.size)
+
+        // 达标后移动：橙色确认重置，需在新位置重新停留满 1s
+        val reset = Env()
+        reset.capture.nodes = listOf(reset.node("Hello"))
+        reset.pressAtCenter(0L)
+        reset.session.onPointerMove(900f, 900f, 600L)
+        reset.session.onTick(1600L)
+        assertTrue(reset.window.lastAim!!.targetConfirmed)
+        reset.session.onPointerMove(880f, 880f, 1700L)
+        assertFalse(reset.window.lastAim!!.targetConfirmed)
+        reset.session.onTick(2699L)
+        assertEquals(SessionState.AIM_CAPTURE, reset.session.state)
+        assertFalse(reset.window.lastAim!!.targetConfirmed)
+        reset.session.onTick(2700L)
+        assertEquals(SessionState.AIM_CAPTURE, reset.session.state)
+        assertTrue(reset.window.lastAim!!.targetConfirmed)
+    }
+
+    @Test
     fun t4_immediateDragUpgradesToAimAt500msAndShowsResult() {
         // 立即起拖 100ms → 快捷手势；拖动满 500ms → 升级瞄准，不再执行导航
         val env = Env()
@@ -293,7 +360,8 @@ class CoreSessionTest {
         env.session.onTick(500L)
         assertEquals(SessionState.AIM_CAPTURE, env.session.state)
         assertTrue(env.window.aimVisible)
-        runBlocking { env.session.onPointerUp(900f, 900f, 600L) }
+        env.session.onTick(1500L)
+        runBlocking { env.session.onPointerUp(900f, 900f, 1600L) }
         assertEquals(SessionState.RESULT_PANEL, env.session.state)
         assertEquals("Hello", env.session.currentResult?.text)
         assertTrue(env.capture.navCalls.isEmpty())
@@ -306,19 +374,21 @@ class CoreSessionTest {
         assertEquals(SessionState.QUICK_GESTURE, moveEnv.session.state)
         moveEnv.session.onPointerMove(890f, 890f, 520L)
         assertEquals(SessionState.AIM_CAPTURE, moveEnv.session.state)
-        runBlocking { moveEnv.session.onPointerUp(890f, 890f, 620L) }
+        moveEnv.session.onTick(1520L)
+        runBlocking { moveEnv.session.onPointerUp(890f, 890f, 1620L) }
         assertEquals(SessionState.RESULT_PANEL, moveEnv.session.state)
         assertEquals("Move", moveEnv.session.currentResult?.text)
 
-        // 无 tick/无新 move，抬起时已满 500ms 也按瞄准处理
+        // 无 tick/无新 move，抬起时已满 500ms：进入取词但未停留 1s，不取词
         val upEnv = Env()
         upEnv.capture.nodes = listOf(upEnv.node("Up"))
         upEnv.pressAtCenter(0L)
         upEnv.session.onPointerMove(900f, 900f, 100L)
         assertEquals(SessionState.QUICK_GESTURE, upEnv.session.state)
         runBlocking { upEnv.session.onPointerUp(900f, 900f, 600L) }
-        assertEquals(SessionState.RESULT_PANEL, upEnv.session.state)
-        assertEquals("Up", upEnv.session.currentResult?.text)
+        assertEquals(SessionState.IDLE, upEnv.session.state)
+        assertFalse(upEnv.window.resultVisible)
+        assertTrue(upEnv.capture.navCalls.isEmpty())
 
         // 500ms 内松手仍是快捷手势，不进入瞄准
         val quickEnv = Env()
@@ -452,7 +522,8 @@ class CoreSessionTest {
             env.pressAtCenter(base)
             env.session.onPointerMove(900f, 900f, base + 600L)
             assertEquals(SessionState.AIM_CAPTURE, env.session.state)
-            env.session.onPointerUp(900f, 900f, base + 700L)
+            env.session.onTick(base + 1600L)
+            env.session.onPointerUp(900f, 900f, base + 1700L)
             assertEquals(SessionState.RESULT_PANEL, env.session.state)
             env.session.onResultAction(ResultAction.CLOSE)
             assertEquals(SessionState.IDLE, env.session.state)
@@ -586,7 +657,8 @@ class CoreSessionTest {
         assertEquals(1, drag.capture.releaseCalls.size)
         assertFalse(drag.window.resultVisible)
         drag.session.onPointerMove(900f, 900f, 5600L)
-        drag.session.onPointerUp(900f, 900f, 5700L)
+        drag.session.onTick(6600L)
+        drag.session.onPointerUp(900f, 900f, 6700L)
         assertEquals(SessionState.RESULT_PANEL, drag.session.state)
         assertEquals("second", drag.session.currentResult?.text)
         assertFalse(drag.window.overlappingResultViolation)
@@ -637,18 +709,20 @@ class CoreSessionTest {
         assertEquals(SessionState.IDLE, denied.session.state)
         assertEquals(listOf(ToastKey.PROJECTION_DENIED), denied.window.toasts)
 
-        // 行 5：14+ 受保护页面
+        // 行 5：14+ 受保护页面（停留 1s 后松手）
         val protectedEnv = Env(sdk = 34)
         protectedEnv.capture.protectedPage = true
         protectedEnv.enterAim()
-        protectedEnv.session.onPointerUp(900f, 900f, 700L)
+        protectedEnv.session.onTick(1600L)
+        protectedEnv.session.onPointerUp(900f, 900f, 1700L)
         assertEquals(PanelHint.PROTECTED_PAGE, protectedEnv.session.currentResult?.hint)
         assertEquals("", protectedEnv.session.currentResult?.text)
 
-        // 行 6：取词为空 / OCR 为空
+        // 行 6：取词为空 / OCR 为空（停留 1s 后松手）
         val emptyAim = Env()
         emptyAim.enterAim()
-        emptyAim.session.onPointerUp(900f, 900f, 700L)
+        emptyAim.session.onTick(1600L)
+        emptyAim.session.onPointerUp(900f, 900f, 1700L)
         assertEquals("", emptyAim.session.currentResult?.text)
         assertTrue(emptyAim.window.toasts.isEmpty())
 

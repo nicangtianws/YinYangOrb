@@ -137,11 +137,28 @@ class CoreSettingsTest {
                 assertTrue("centerY in screen", y - radius >= status - 0.001f)
                 assertTrue("centerY bottom", y + radius <= height - gesture + 0.001f)
             }
-            assertEquals(status + radius + Thresholds.TOP_HEIGHT_GAP_DP, top, 0.001f)
+            assertEquals(height * 0.25f, top, 0.001f)
             assertEquals(height * 0.5f, middle, 0.001f)
-            assertEquals(height - (gesture + radius + Thresholds.BOTTOM_HEIGHT_GAP_DP), bottom, 0.001f)
+            assertEquals(height * 0.75f, bottom, 0.001f)
             assertTrue(abs(top - middle) > 0f)
         }
+    }
+
+    @Test
+    fun t5_heightSlotsClampedBySystemBarInsetsOnShortScreens() {
+        val height = 240f
+        val radius = 25f
+        val status = 60f
+        val gesture = 40f
+        val minCenter = status + radius + Thresholds.TOP_HEIGHT_GAP_DP
+        val maxCenter = height - gesture - radius - Thresholds.BOTTOM_HEIGHT_GAP_DP
+        val top = OrbVerticalPosition.centerYDp(OrbHeightSlot.TOP, height, radius, status, gesture)
+        val middle = OrbVerticalPosition.centerYDp(OrbHeightSlot.MIDDLE, height, radius, status, gesture)
+        val bottom = OrbVerticalPosition.centerYDp(OrbHeightSlot.BOTTOM, height, radius, status, gesture)
+        // 25% = 60 < minCenter，75% = 180 > maxCenter，按系统栏避让钳制
+        assertEquals(minCenter, top, 0.001f)
+        assertEquals(height * 0.5f, middle, 0.001f)
+        assertEquals(maxCenter, bottom, 0.001f)
     }
 
     @Test

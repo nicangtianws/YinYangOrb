@@ -157,10 +157,10 @@ class InMemorySettingsPersistence(initial: Map<String, String?> = emptyMap()) : 
 /**
  * 高度档与系统栏避让（纯计算，单位 dp）。
  *
- * 上 = statusBar inset + 球半径 + 12dp
- * 中 = 屏高 50%
- * 下 = 屏高 - (systemGestures inset + 球半径 + 16dp)
- * 结果再钳制到 [statusBar + radius, screenHeight - gesture - radius]，确保球不压系统栏且完整在屏内。
+ * 上 = 屏高 25%，中 = 屏高 50%，下 = 屏高 75%；
+ * 结果再按系统栏避让钳制到
+ * [statusBar inset + 球半径 + 12dp, 屏高 - (systemGestures inset + 球半径 + 16dp)]，
+ * 避免极端小屏/大系统栏时球与系统栏重叠。
  */
 object OrbVerticalPosition {
     fun centerYDp(
@@ -172,12 +172,12 @@ object OrbVerticalPosition {
     ): Float {
         val safeStatus = statusBarInsetDp.coerceAtLeast(0f)
         val safeGesture = gestureInsetDp.coerceAtLeast(0f)
-        val minCenterY = safeStatus + radiusDp
-        val maxCenterY = screenHeightDp - safeGesture - radiusDp
+        val minCenterY = safeStatus + radiusDp + Thresholds.TOP_HEIGHT_GAP_DP
+        val maxCenterY = screenHeightDp - safeGesture - radiusDp - Thresholds.BOTTOM_HEIGHT_GAP_DP
         val raw = when (slot) {
-            OrbHeightSlot.TOP -> safeStatus + radiusDp + Thresholds.TOP_HEIGHT_GAP_DP
+            OrbHeightSlot.TOP -> screenHeightDp * 0.25f
             OrbHeightSlot.MIDDLE -> screenHeightDp * 0.5f
-            OrbHeightSlot.BOTTOM -> screenHeightDp - (safeGesture + radiusDp + Thresholds.BOTTOM_HEIGHT_GAP_DP)
+            OrbHeightSlot.BOTTOM -> screenHeightDp * 0.75f
         }
         return if (minCenterY <= maxCenterY) raw.coerceIn(minCenterY, maxCenterY) else screenHeightDp * 0.5f
     }

@@ -25,7 +25,8 @@ data class AimOverlayUiState(
     val targetLeftDp: Float? = null,
     val targetTopDp: Float? = null,
     val targetRightDp: Float? = null,
-    val targetBottomDp: Float? = null
+    val targetBottomDp: Float? = null,
+    val targetConfirmed: Boolean = false
 )
 
 /** 选区层渲染状态（dp）。 */

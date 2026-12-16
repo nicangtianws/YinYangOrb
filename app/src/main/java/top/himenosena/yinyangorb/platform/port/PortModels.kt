@@ -20,13 +20,14 @@ data class OrbVisualState(
     val aiming: Boolean = false
 )
 
-/** 瞄准层状态：十字准星 + 目标红框。 */
+/** 瞄准层状态：十字准星 + 目标框（停留不足 1s 为红框，达标后橙色高亮）。 */
 data class AimLayerState(
     val visible: Boolean,
     val crosshairXDp: Float,
     val crosshairYDp: Float,
     val crosshairSizeDp: Float,
-    val targetRect: RectD? = null
+    val targetRect: RectD? = null,
+    val targetConfirmed: Boolean = false
 )
 
 /** 选区层状态。 */

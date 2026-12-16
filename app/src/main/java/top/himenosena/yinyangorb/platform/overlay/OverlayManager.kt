@@ -509,7 +509,8 @@ class OverlayManager(
             targetLeftDp = state.targetRect?.left,
             targetTopDp = state.targetRect?.top,
             targetRightDp = state.targetRect?.right,
-            targetBottomDp = state.targetRect?.bottom
+            targetBottomDp = state.targetRect?.bottom,
+            targetConfirmed = state.targetConfirmed
         )
         aimView?.visibility = if (state.visible) View.VISIBLE else View.INVISIBLE
     }

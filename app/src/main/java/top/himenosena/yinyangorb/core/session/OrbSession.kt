@@ -1,5 +1,6 @@
 package top.himenosena.yinyangorb.core.session
 
+import kotlin.math.hypot
 import top.himenosena.yinyangorb.core.capture.CaptureCrosshair
 import top.himenosena.yinyangorb.core.capture.CaptureResolution
 import top.himenosena.yinyangorb.core.capture.CaptureTargetResolver
@@ -108,6 +109,17 @@ class OrbSession(
     private var aimProtected = false
     private var lastProtectedPage = false
 
+    // 取词停留判定（1s）：进入取词模式后保持位移 <10dp 且目标不变，达到阈值后目标框变橙、松手才取词。
+    private var aimConfirmed = false
+    private var aimConfirmedResolution: CaptureResolution? = null
+    private var aimConfirmedProtected = false
+    private var aimDwellAnchorXDp = 0f
+    private var aimDwellAnchorYDp = 0f
+    private var aimDwellStartMs = 0L
+    private var aimDwellTargetInitialized = false
+    private var aimDwellTarget: CaptureResolution? = null
+    private var aimDwellProtected = false
+
     private var selectionStartXDp = 0f
     private var selectionStartYDp = 0f
 
@@ -125,6 +137,8 @@ class OrbSession(
         aimResolution = null
         aimProtected = false
         lastProtectedPage = false
+        resetAimDwell()
+        lastCaptureAtMs = Long.MIN_VALUE
         cachedImageKey = null
         resultSaved = false
         currentResult = null
@@ -262,7 +276,7 @@ class OrbSession(
                         if (outcome.mode == DragMode.QUICK_GESTURE) {
                             finishQuickGesture(outcome.totalDxDp, outcome.totalDyDp)
                         } else {
-                            finishAimCapture(xDp, yDp, timeMs)
+                            cancelAimCapture(xDp, yDp)
                         }
                     }
                     PressOutcome.None -> Unit
@@ -271,14 +285,20 @@ class OrbSession(
             SessionState.QUICK_GESTURE -> {
                 val outcome = tracker.onUp(xDp, yDp, timeMs)
                 if (outcome is PressOutcome.Drag && outcome.mode == DragMode.AIM_CAPTURE) {
-                    finishAimCapture(xDp, yDp, timeMs)
+                    // 未在取词态停留满 1s，不取词，回待机
+                    cancelAimCapture(xDp, yDp)
                 } else {
                     finishQuickGesture(xDp - pressDownXDp, yDp - pressDownYDp)
                 }
             }
             SessionState.AIM_CAPTURE -> {
                 tracker.onUp(xDp, yDp, timeMs)
-                finishAimCapture(xDp, yDp, timeMs)
+                updateAim(xDp, yDp, timeMs, force = false)
+                if (aimConfirmed) {
+                    finishAimCapture(xDp, yDp)
+                } else {
+                    cancelAimCapture(xDp, yDp)
+                }
             }
             SessionState.SELECTING -> {
                 tracker.onUp(xDp, yDp, timeMs)
@@ -299,6 +319,8 @@ class OrbSession(
         if (state == SessionState.AIM_CAPTURE) {
             if (idleTracker.update(lastPointerXDp, lastPointerYDp, timeMs)) {
                 enterSelecting(lastPointerXDp, lastPointerYDp, timeMs)
+            } else {
+                updateAim(lastPointerXDp, lastPointerYDp, timeMs, force = false)
             }
         }
         if (reveal.expanded && state == SessionState.IDLE) {
@@ -343,6 +365,7 @@ class OrbSession(
         aiming = false
         aimResolution = null
         aimProtected = false
+        resetAimDwell()
 
         window.hideAim()
         window.hideSelection()
@@ -513,6 +536,7 @@ class OrbSession(
         lastPointerTimeMs = timeMs
         lastRevealTouchMs = timeMs
         aiming = false
+        resetAimDwell()
         window.updateBallVisual(OrbVisualState(pressed = true, dragging = true, aiming = false))
         // 框选起点为进入截图模式时的取词定位点（准星位置），而非阴阳玉中心/手指位置。
         val crosshair = aimCrosshairAt(xDp, yDp)
@@ -557,9 +581,34 @@ class OrbSession(
         aiming = true
         idleTracker.start(xDp, yDp, timeMs)
         lastCaptureAtMs = Long.MIN_VALUE
+        startAimDwell(xDp, yDp, timeMs)
         window.updateBallVisual(OrbVisualState(pressed = true, dragging = true, aiming = true))
         moveBallWithPointer(xDp, yDp)
         updateAim(xDp, yDp, timeMs, force = true)
+    }
+
+    private fun startAimDwell(xDp: Float, yDp: Float, timeMs: Long) {
+        aimConfirmed = false
+        aimConfirmedResolution = null
+        aimConfirmedProtected = false
+        aimDwellAnchorXDp = xDp
+        aimDwellAnchorYDp = yDp
+        aimDwellStartMs = timeMs
+        aimDwellTargetInitialized = false
+        aimDwellTarget = null
+        aimDwellProtected = false
+    }
+
+    private fun resetAimDwell() {
+        aimConfirmed = false
+        aimConfirmedResolution = null
+        aimConfirmedProtected = false
+        aimDwellAnchorXDp = 0f
+        aimDwellAnchorYDp = 0f
+        aimDwellStartMs = 0L
+        aimDwellTargetInitialized = false
+        aimDwellTarget = null
+        aimDwellProtected = false
     }
 
     private fun updateAim(xDp: Float, yDp: Float, timeMs: Long, force: Boolean) {
@@ -568,6 +617,7 @@ class OrbSession(
             lastCaptureAtMs = timeMs
             readAimTarget(crosshair.xDp, crosshair.yDp)
         }
+        updateAimDwell(xDp, yDp, timeMs)
         val targetRect = aimResolution?.targetBounds?.takeIf { !it.isEmpty }
         window.showAim(
             AimLayerState(
@@ -575,9 +625,40 @@ class OrbSession(
                 crosshairXDp = crosshair.xDp,
                 crosshairYDp = crosshair.yDp,
                 crosshairSizeDp = crosshair.sizeDp,
-                targetRect = targetRect
+                targetRect = targetRect,
+                targetConfirmed = aimConfirmed && targetRect != null
             )
         )
+    }
+
+    private fun updateAimDwell(xDp: Float, yDp: Float, timeMs: Long) {
+        if (!aimDwellTargetInitialized) {
+            aimDwellAnchorXDp = xDp
+            aimDwellAnchorYDp = yDp
+            aimDwellStartMs = timeMs
+            aimDwellTarget = aimResolution
+            aimDwellProtected = aimProtected
+            aimDwellTargetInitialized = true
+        } else {
+            val moved = hypot((xDp - aimDwellAnchorXDp).toDouble(), (yDp - aimDwellAnchorYDp).toDouble()) >=
+                Thresholds.SELECT_MOVE_DP
+            val targetChanged = aimResolution != aimDwellTarget || aimProtected != aimDwellProtected
+            if (moved || targetChanged) {
+                aimDwellAnchorXDp = xDp
+                aimDwellAnchorYDp = yDp
+                aimDwellStartMs = timeMs
+                aimConfirmed = false
+                aimConfirmedResolution = null
+                aimConfirmedProtected = false
+                aimDwellTarget = aimResolution
+                aimDwellProtected = aimProtected
+            }
+        }
+        if (!aimConfirmed && timeMs - aimDwellStartMs >= Thresholds.AIM_TO_CAPTURE_MS) {
+            aimConfirmed = true
+            aimConfirmedResolution = aimResolution
+            aimConfirmedProtected = aimProtected
+        }
     }
 
     private fun readAimTarget(crosshairXDp: Float, crosshairYDp: Float) {
@@ -599,30 +680,15 @@ class OrbSession(
         }
     }
 
-    private fun finishAimCapture(xDp: Float, yDp: Float, timeMs: Long) {
-        @Suppress("UNUSED_VARIABLE")
-        val releaseTime = timeMs
+    private fun finishAimCapture(xDp: Float, yDp: Float) {
         moveBallWithPointer(xDp, yDp)
-        val crosshair = aimCrosshairAt(xDp, yDp)
-        val caps = capture.capabilities()
-        val read = capture.readNodes()
-        lastProtectedPage = read.protectedPage
         val text: String
         val hint: PanelHint?
-        if (read.protectedPage) {
+        if (aimConfirmedProtected) {
             text = ""
             hint = PanelHint.PROTECTED_PAGE
         } else {
-            val resolution = CaptureTargetResolver.resolve(
-                nodes = read.nodes,
-                ownPackageName = caps.ownPackageName,
-                pointXDp = crosshair.xDp,
-                pointYDp = crosshair.yDp,
-                screenWidthDp = screen.widthDp,
-                screenHeightDp = screen.heightDp
-            )
-            aimResolution = resolution
-            text = resolution?.text ?: ""
+            text = aimConfirmedResolution?.text ?: ""
             hint = null
         }
 
@@ -631,6 +697,7 @@ class OrbSession(
         dragging = false
         aiming = false
         aimResolution = null
+        resetAimDwell()
         reveal.reset()
         val idle = idleGeometry()
         restGeometry = idle
@@ -649,6 +716,23 @@ class OrbSession(
         resultSaved = false
         window.showResult(result)
         state = SessionState.RESULT_PANEL
+    }
+
+    private fun cancelAimCapture(xDp: Float, yDp: Float) {
+        moveBallWithPointer(xDp, yDp)
+        window.hideAim()
+        pressingExpanded = false
+        dragging = false
+        aiming = false
+        aimResolution = null
+        resetAimDwell()
+        reveal.reset()
+        val idle = idleGeometry()
+        restGeometry = idle
+        window.reboundBall(layout(idle), OrbRebound.paramsFor(ReboundTrigger.CAPTURE_END))
+        window.updateBallVisual(OrbVisualState())
+        state = SessionState.IDLE
+        finishSessionResources()
     }
 
     private suspend fun finishSelection(xDp: Float, yDp: Float) {
