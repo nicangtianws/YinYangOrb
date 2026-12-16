@@ -50,6 +50,9 @@ class FakeCapturePort(
     val copyCalls = mutableListOf<Pair<String?, ImageData?>>()
     val releaseCalls = mutableListOf<List<ReleaseItem>>()
     val cropCalls = mutableListOf<Pair<ImageData, CropRect>>()
+    val tapThroughCalls = mutableListOf<Pair<Float, Float>>()
+    var tapThroughResult: Boolean = true
+    var onTapThrough: (() -> Unit)? = null
 
     override fun capabilities(): SystemCapabilities = caps
 
@@ -75,6 +78,12 @@ class FakeCapturePort(
 
     override fun performNavigation(intent: NavigationIntent) {
         navCalls += intent
+    }
+
+    override suspend fun dispatchTapThrough(xDp: Float, yDp: Float): Boolean {
+        tapThroughCalls += xDp to yDp
+        onTapThrough?.invoke()
+        return tapThroughResult
     }
 
     override fun copyToClipboard(text: String?, image: ImageData?) {
@@ -117,6 +126,8 @@ class FakeWindowPort : WindowPort {
 
     val toasts = mutableListOf<ToastKey>()
     var hapticCalls: Int = 0
+    var ballTouchableState: Boolean = true
+    val ballTouchableHistory: MutableList<Boolean> = mutableListOf()
 
     override fun setEventListeners(listeners: WindowEventListeners) {
         this.listeners = listeners
@@ -151,6 +162,11 @@ class FakeWindowPort : WindowPort {
 
     override fun hideBall() {
         ballHidden = true
+    }
+
+    override fun setBallTouchable(touchable: Boolean) {
+        ballTouchableState = touchable
+        ballTouchableHistory += touchable
     }
 
     override fun showAim(state: AimLayerState) {

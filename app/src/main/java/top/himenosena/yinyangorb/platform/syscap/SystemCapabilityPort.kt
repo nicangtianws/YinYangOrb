@@ -1,12 +1,14 @@
 package top.himenosena.yinyangorb.platform.syscap
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Path
 import android.os.Build
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -16,8 +18,10 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import top.himenosena.yinyangorb.core.orb.NavigationIntent
 import top.himenosena.yinyangorb.core.shot.CropRect
 import top.himenosena.yinyangorb.core.shot.OcrRecognizer
@@ -226,6 +230,40 @@ class SystemCapabilityPort(
         }
     }
 
+    override suspend fun dispatchTapThrough(xDp: Float, yDp: Float): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        val density = service.resources.displayMetrics.density.coerceAtLeast(0.1f)
+        val xPx = xDp * density
+        val yPx = yDp * density
+        return withContext(Dispatchers.Main) {
+            // 等待球窗口的 NOT_TOUCHABLE 标记在输入分发器生效
+            delay(TAP_SETTLE_MS)
+            val path = Path().apply { moveTo(xPx, yPx) }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, TAP_DURATION_MS))
+                .build()
+            withTimeoutOrNull(TAP_TIMEOUT_MS) {
+                suspendCancellableCoroutine { continuation ->
+                    val callback = object : AccessibilityService.GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            if (continuation.isActive) continuation.resume(true)
+                        }
+
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            if (continuation.isActive) continuation.resume(false)
+                        }
+                    }
+                    try {
+                        val dispatched = service.dispatchGesture(gesture, callback, null)
+                        if (!dispatched && continuation.isActive) continuation.resume(false)
+                    } catch (_: Throwable) {
+                        if (continuation.isActive) continuation.resume(false)
+                    }
+                }
+            } ?: false
+        }
+    }
+
     override fun copyToClipboard(text: String?, image: ImageData?) {
         try {
             val clipboard = service.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -259,5 +297,8 @@ class SystemCapabilityPort(
 
     companion object {
         private const val CLIP_LABEL = "YinYangOrb"
+        private const val TAP_SETTLE_MS = 50L
+        private const val TAP_DURATION_MS = 40L
+        private const val TAP_TIMEOUT_MS = 500L
     }
 }

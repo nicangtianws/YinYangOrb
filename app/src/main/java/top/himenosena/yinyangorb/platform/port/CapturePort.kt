@@ -21,6 +21,9 @@ interface CapturePort {
 
     fun performNavigation(intent: NavigationIntent)
 
+    /** 点击穿透：把一次点击事件转发给悬浮球下层应用（无障碍手势注入）；返回是否成功派发。 */
+    suspend fun dispatchTapThrough(xDp: Float, yDp: Float): Boolean
+
     fun copyToClipboard(text: String?, image: ImageData?)
 
     /** 会话结束时消费释放清单（模型、位图、VirtualDisplay 句柄）。 */

@@ -106,6 +106,23 @@ class OverlayManagerTest {
     }
 
     @Test
+    fun t1b_setBallTouchableTogglesNotTouchableFlagAndRestores() {
+        val ball = manager.ballLayoutParamsForTest()!!
+        assertEquals(0, ball.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        manager.setBallTouchable(false)
+        assertTrue(ball.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+        // 其它球层属性保持不变
+        assertTrue(ball.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+        assertTrue(ball.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL != 0)
+        assertTrue(ball.flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH != 0)
+        manager.setBallTouchable(true)
+        assertEquals(0, ball.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        // 重复设置幂等
+        manager.setBallTouchable(true)
+        assertEquals(0, ball.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+    }
+
+    @Test
     fun t2_initializeIsIdempotentAndDestroyRemovesAllWindows() {
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val shadow = Shadows.shadowOf(wm) as org.robolectric.shadows.ShadowWindowManagerImpl

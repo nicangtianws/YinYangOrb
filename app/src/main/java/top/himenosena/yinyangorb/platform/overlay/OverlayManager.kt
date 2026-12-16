@@ -95,6 +95,7 @@ class OverlayManager(
     private val resultFlow = MutableStateFlow<ResultPanelUiState?>(null)
 
     private var currentBallLayout: BallLayout? = null
+    private var ballTouchableState: Boolean = true
     private var reboundAnimator: ValueAnimator? = null
     private var lastForegroundPackage: String? = null
     private var hasForegroundPackage = false
@@ -281,6 +282,7 @@ class OverlayManager(
         ballView = container
         ballHost = host
         ballParams = params
+        ballTouchableState = true
         addViewSafely(container, params)
     }
 
@@ -497,6 +499,23 @@ class OverlayManager(
     override fun hideBall() {
         cancelRebound()
         ballView?.visibility = View.INVISIBLE
+    }
+
+    override fun setBallTouchable(touchable: Boolean) {
+        if (ballTouchableState == touchable) return
+        ballTouchableState = touchable
+        val view = ballView ?: return
+        val params = ballParams ?: return
+        params.flags = if (touchable) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        try {
+            windowManager.updateViewLayout(view, params)
+        } catch (_: Throwable) {
+            // 视图尚未附着或已移除时忽略
+        }
     }
 
     override fun showAim(state: AimLayerState) {

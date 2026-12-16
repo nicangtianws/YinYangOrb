@@ -807,59 +807,60 @@ class CoreSessionTest {
     }
 
     @Test
-    fun tapAndLongPressAndExpandedRevealTimeout() {
-        // 半隐藏 40%：按下临时展开，点击后保持呼出，失焦/超时回落
+    fun tapPassesThroughWithoutExpandingAndLongPressStillNoAction() = runBlocking {
+        // 半隐藏 40%：点击不展开，临时禁止球窗口触摸并转发点击到下层，之后恢复可触摸
         val env = Env(SettingsSnapshot(ratioPercent = 40, side = EdgeSide.RIGHT))
         val anchor = 1000f
         assertTrue(env.session.onPointerDown(anchor - 4f, centerY, 0L))
-        // 按下时临时展开
-        assertEquals(50f, env.window.ballLayout?.visibleWidthDp ?: 0f, 0.001f)
-        runBlocking { env.session.onPointerUp(anchor - 4f, centerY, 100L) }
+        // 按下不展开
+        assertEquals(20f, env.window.ballLayout?.visibleWidthDp ?: 0f, 0.001f)
+        var touchableDuringDispatch: Boolean? = null
+        env.capture.onTapThrough = {
+            touchableDuringDispatch = env.window.ballTouchableState
+        }
+        env.session.onPointerUp(anchor - 4f, centerY, 100L)
         assertEquals(SessionState.IDLE, env.session.state)
-        assertTrue(env.session.isExpanded)
-        assertEquals(50f, env.window.ballLayout?.visibleWidthDp ?: 0f, 0.001f)
-        assertEquals(centerX, env.window.ballLayout?.centerXDp ?: 0f, 0.001f)
+        assertFalse(env.session.isExpanded)
+        assertEquals(20f, env.window.ballLayout?.visibleWidthDp ?: 0f, 0.001f)
+        assertEquals(listOf(anchor - 4f to centerY), env.capture.tapThroughCalls)
+        assertEquals(false, touchableDuringDispatch)
+        assertTrue(env.window.ballTouchableState)
+        assertEquals(listOf(false, true), env.window.ballTouchableHistory)
+        assertEquals(1, env.capture.releaseCalls.size)
 
-        // 呼出后 3s 无触摸 → 回落设置比例
-        env.session.onTick(100L + 2999L)
-        assertTrue(env.session.isExpanded)
-        env.session.onTick(100L + 3000L)
+        // 点击后无呼出态：外部点击/前台切换/超时均不改变比例
+        env.window.fireOutsideTouch()
+        env.window.fireForegroundChanged("com.other")
+        env.session.onTick(3000L)
         assertFalse(env.session.isExpanded)
         assertEquals(20f, env.window.ballLayout?.visibleWidthDp ?: 0f, 0.001f)
 
-        // 长按仅触感反馈，不产生动作
+        // 完整球点击同样穿透且不产生其他动作
+        val full = Env()
+        assertTrue(full.session.onPointerDown(centerX, centerY, 0L))
+        full.session.onPointerUp(centerX, centerY, 100L)
+        assertEquals(SessionState.IDLE, full.session.state)
+        assertEquals(listOf(centerX to centerY), full.capture.tapThroughCalls)
+        assertFalse(full.session.isExpanded)
+        assertTrue(full.window.ballTouchableState)
+
+        // 注入失败也恢复可触摸，且不产生导航/面板
+        val failed = Env()
+        failed.capture.tapThroughResult = false
+        assertTrue(failed.session.onPointerDown(centerX, centerY, 0L))
+        failed.session.onPointerUp(centerX, centerY, 100L)
+        assertEquals(SessionState.IDLE, failed.session.state)
+        assertEquals(1, failed.capture.tapThroughCalls.size)
+        assertTrue(failed.window.ballTouchableState)
+        assertTrue(failed.window.resultVisible.not())
+
+        // 长按仍仅触感反馈，不产生导航/点击穿透
         val longPress = Env()
         assertTrue(longPress.session.onPointerDown(centerX, centerY, 0L))
-        runBlocking { longPress.session.onPointerUp(centerX, centerY, 500L) }
+        longPress.session.onPointerUp(centerX, centerY, 500L)
         assertEquals(SessionState.IDLE, longPress.session.state)
         assertTrue(longPress.capture.navCalls.isEmpty())
+        assertTrue(longPress.capture.tapThroughCalls.isEmpty())
         assertEquals(2, longPress.window.hapticCalls)
-
-        // 失焦三源（球外触摸 / 前台切换 / 3s 超时）均回落且幂等
-        for (action in listOf("outside", "foreground", "timeout")) {
-            val e = Env(SettingsSnapshot(ratioPercent = 90, side = EdgeSide.RIGHT))
-            // 90% 半隐藏：中心 1000 + 25 - 45 = 980，死区内
-            assertTrue(e.session.onPointerDown(980f, centerY, 0L))
-            runBlocking { e.session.onPointerUp(980f, centerY, 100L) }
-            assertTrue(e.session.isExpanded)
-            val updatesBefore = e.window.ballLayoutUpdates
-            when (action) {
-                "outside" -> {
-                    e.window.fireOutsideTouch()
-                    e.window.fireOutsideTouch()
-                }
-                "foreground" -> {
-                    e.window.fireForegroundChanged("com.other")
-                    e.window.fireForegroundChanged("com.other2")
-                }
-                "timeout" -> {
-                    e.session.onTick(100L + 3000L)
-                    e.session.onTick(100L + 6000L)
-                }
-            }
-            assertFalse(e.session.isExpanded)
-            assertEquals(updatesBefore + 1, e.window.ballLayoutUpdates)
-            assertEquals(45f, e.window.ballLayout?.visibleWidthDp ?: 0f, 0.001f)
-        }
     }
 }

@@ -24,6 +24,9 @@ interface WindowPort {
 
     fun hideBall()
 
+    /** 临时允许/禁止球窗口接收触摸（点击穿透注入期间避免球窗口拦截注入的点击）。 */
+    fun setBallTouchable(touchable: Boolean)
+
     fun showAim(state: AimLayerState)
 
     fun hideAim()

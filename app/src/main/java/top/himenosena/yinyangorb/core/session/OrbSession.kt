@@ -197,16 +197,13 @@ class OrbSession(
         pressDownXDp = xDp
         pressDownYDp = yDp
 
-        val expandedAtPress = OrbGeometryCalculator.compute(settings, screen, expanded = true)
-        pressingExpanded = settings.isHalfHidden
-        pressBaseCenterXDp = expandedAtPress.centerXDp
-        pressBaseCenterYDp = expandedAtPress.centerYDp
-        pressDiameterDp = expandedAtPress.diameterDp
+        pressingExpanded = false
+        pressBaseCenterXDp = idle.centerXDp
+        pressBaseCenterYDp = idle.centerYDp
+        pressDiameterDp = idle.diameterDp
 
         releaseChecklist.addAll(ReleaseItem.entries)
 
-        val layoutGeo = if (pressingExpanded) expandedAtPress else idle
-        window.updateBallLayout(layout(layoutGeo))
         window.updateBallVisual(OrbVisualState(pressed = true))
         window.hapticFeedback()
         return true
@@ -268,7 +265,7 @@ class OrbSession(
         when (state) {
             SessionState.PRESSED -> {
                 when (val outcome = tracker.onUp(xDp, yDp, timeMs)) {
-                    PressOutcome.Click -> handleTap(timeMs)
+                    PressOutcome.Click -> handleTap(pressDownXDp, pressDownYDp, timeMs)
                     PressOutcome.LongPress -> handleLongPress(timeMs)
                     is PressOutcome.Drag -> {
                         if (outcome.mode == DragMode.QUICK_GESTURE) {
@@ -472,21 +469,23 @@ class OrbSession(
     // 内部流程
     // ---------------------------------------------------------------------
 
-    private fun handleTap(timeMs: Long) {
-        val changed = reveal.onClick(settings)
+    private suspend fun handleTap(xDp: Float, yDp: Float, timeMs: Long) {
         pressingExpanded = false
         dragging = false
         aiming = false
         lastRevealTouchMs = timeMs
-        val geo = if (changed) {
-            idleGeometry()
-        } else {
-            OrbGeometryCalculator.compute(settings, screen, expanded = reveal.expanded)
-        }
+        reveal.reset()
+        val geo = OrbGeometryCalculator.compute(settings, screen, expanded = false)
         restGeometry = geo
         window.updateBallLayout(layout(geo))
         window.updateBallVisual(OrbVisualState())
-        window.hapticFeedback()
+        // 点击穿透：不再展开阴阳玉，临时禁止球窗口接收触摸后把点击注入下层应用
+        window.setBallTouchable(false)
+        try {
+            capture.dispatchTapThrough(xDp, yDp)
+        } finally {
+            window.setBallTouchable(true)
+        }
         state = SessionState.IDLE
         finishSessionResources()
     }
@@ -496,6 +495,7 @@ class OrbSession(
         dragging = false
         aiming = false
         lastRevealTouchMs = timeMs
+        reveal.reset()
         val geo = idleGeometry()
         restGeometry = geo
         window.updateBallLayout(layout(geo))
