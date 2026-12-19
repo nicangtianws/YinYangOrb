@@ -2,10 +2,33 @@ package top.himenosena.yinyangorb.ui
 
 internal data class TextSelectionRun(val start: Int, val endExclusive: Int)
 
-/** 切换单个字符的选中状态（越界索引忽略）。 */
-internal fun toggledSelection(current: Set<Int>, index: Int, length: Int): Set<Int> {
-    if (index !in 0 until length) return current
-    return if (index in current) current - index else current + index
+/**
+ * 根据本次手势首字符按下前的状态决定目标状态（取反），
+ * 将 anchorIndex 到 currentIndex 的连续区间（跳过换行）统一设为目标状态，区间外保持手势开始前状态。
+ */
+internal fun applySelectionRange(
+    text: String,
+    initialSelected: Set<Int>,
+    anchorIndex: Int,
+    currentIndex: Int,
+    targetSelected: Boolean
+): Set<Int> {
+    if (text.isEmpty()) return initialSelected
+    val anchor = anchorIndex.coerceIn(0, text.lastIndex)
+    val current = currentIndex.coerceIn(0, text.lastIndex)
+    val start = minOf(anchor, current)
+    val end = maxOf(anchor, current)
+    val result = initialSelected.toMutableSet()
+    for (index in start..end) {
+        if (text[index] == '\n') {
+            result.remove(index)
+        } else if (targetSelected) {
+            result.add(index)
+        } else {
+            result.remove(index)
+        }
+    }
+    return result
 }
 
 /** 将已选字符索引整理为连续区间，忽略换行与越界索引。 */

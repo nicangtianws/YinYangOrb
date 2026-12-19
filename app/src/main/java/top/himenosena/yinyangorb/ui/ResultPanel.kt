@@ -62,6 +62,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import top.himenosena.yinyangorb.R
 import top.himenosena.yinyangorb.core.common.Thresholds
 
@@ -146,7 +147,11 @@ fun ResultPanelContent(
                     )
                 }
 
-                val lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
+                val resultTextStyle = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = 32.sp,
+                    lineHeight = 48.sp
+                )
+                val lineHeight = resultTextStyle.lineHeight
                 val maxTextHeight = with(LocalDensity.current) {
                     (lineHeight * Thresholds.RESULT_MAX_LINES).toDp()
                 }
@@ -164,20 +169,19 @@ fun ResultPanelContent(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val layout = textLayout ?: return@awaitEachGesture
-                            val length = state.text.length
+                            val text = state.text
+                            val length = text.length
                             if (length == 0) return@awaitEachGesture
+                            val anchor = layout.getOffsetForPosition(down.position).coerceIn(0, length - 1)
+                            if (text[anchor] == '\n') return@awaitEachGesture
                             val overflow = layout.size.height > maxHeightPx + 0.5f
-                            val visited = HashSet<Int>()
-                            fun toggleAt(position: Offset) {
-                                val raw = layout.getOffsetForPosition(position)
-                                val index = raw.coerceIn(0, length - 1)
-                                if (state.text[index] == '\n') return
-                                if (visited.add(index)) {
-                                    selected = toggledSelection(selected, index, length)
-                                }
-                            }
+                            val initialSelected = selected
+                            val targetSelected = anchor !in initialSelected
+                            fun currentIndex(position: Offset): Int =
+                                layout.getOffsetForPosition(position).coerceIn(0, length - 1)
+
                             if (overflow) {
-                                // 文本超出 5 行时保留竖向滚动；仅点击选择/取消单个字符，不拦截滑动
+                                // 文本超出 5 行时保留竖向滚动；仅点击选中/取消单个字符，不拦截滑动
                                 var moved = false
                                 var lastPosition = down.position
                                 while (true) {
@@ -190,11 +194,17 @@ fun ResultPanelContent(
                                     if (!change.pressed) break
                                 }
                                 if (!moved) {
-                                    toggleAt(lastPosition)
+                                    selected = applySelectionRange(
+                                        text = text,
+                                        initialSelected = initialSelected,
+                                        anchorIndex = anchor,
+                                        currentIndex = anchor,
+                                        targetSelected = targetSelected
+                                    )
                                 }
                                 return@awaitEachGesture
                             }
-                            toggleAt(down.position)
+                            selected = applySelectionRange(text, initialSelected, anchor, anchor, targetSelected)
                             down.consume()
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -203,7 +213,13 @@ fun ResultPanelContent(
                                     change.consume()
                                     break
                                 }
-                                toggleAt(change.position)
+                                selected = applySelectionRange(
+                                    text = text,
+                                    initialSelected = initialSelected,
+                                    anchorIndex = anchor,
+                                    currentIndex = currentIndex(change.position),
+                                    targetSelected = targetSelected
+                                )
                                 change.consume()
                             }
                         }
@@ -213,7 +229,7 @@ fun ResultPanelContent(
                 }
                 Text(
                     text = displayText,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = resultTextStyle,
                     color = if (state.text.isEmpty()) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {

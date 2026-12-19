@@ -489,6 +489,6 @@ class UiComponentsTest {
     }
 
     companion object {
-        private val MaterialThemeLineHeightDp = 24.dp
+        private val MaterialThemeLineHeightDp = 48.dp
     }
 }
