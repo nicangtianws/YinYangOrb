@@ -4,10 +4,13 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.core.view.WindowCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.DisposableEffect
@@ -88,6 +91,27 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     composable("settings") {
+                        val saveFolderPicker = rememberLauncherForActivityResult(
+                            ActivityResultContracts.OpenDocumentTree()
+                        ) { uri ->
+                            if (uri != null) {
+                                try {
+                                    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                    contentResolver.takePersistableUriPermission(uri, flags)
+                                } catch (_: Throwable) {
+                                    // 某些提供方不支持持久化授权时仍尝试保存 URI
+                                }
+                                val displayName = queryTreeDisplayName(uri)
+                                    ?: uri.lastPathSegment
+                                    ?: "自定义文件夹"
+                                lifecycleScope.launch {
+                                    container.settingsRepository.update {
+                                        it.copy(saveLocation = displayName, saveFolderUri = uri.toString())
+                                    }
+                                }
+                            }
+                        }
                         SettingsScreen(
                             snapshot = snapshot,
                             onSizeChange = { value ->
@@ -100,6 +124,11 @@ class MainActivity : ComponentActivity() {
                                     container.settingsRepository.update { it.copy(ratioPercent = value) }
                                 }
                             },
+                            onAlphaChange = { value ->
+                                lifecycleScope.launch {
+                                    container.settingsRepository.update { it.copy(alphaPercent = value) }
+                                }
+                            },
                             onSideChange = { value: EdgeSide ->
                                 lifecycleScope.launch {
                                     container.settingsRepository.update { it.copy(side = value) }
@@ -108,6 +137,13 @@ class MainActivity : ComponentActivity() {
                             onHeightChange = { value: OrbHeightSlot ->
                                 lifecycleScope.launch {
                                     container.settingsRepository.update { it.copy(height = value) }
+                                }
+                            },
+                            onSaveLocationClick = {
+                                try {
+                                    saveFolderPicker.launch(null)
+                                } catch (_: Throwable) {
+                                    // 无可用系统文件夹选择器时忽略
                                 }
                             },
                             onOcrLanguageChange = { value: OcrLanguage ->
@@ -120,6 +156,26 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun queryTreeDisplayName(uri: Uri): String? {
+        return try {
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(
+                uri,
+                DocumentsContract.getTreeDocumentId(uri)
+            )
+            contentResolver.query(
+                docUri,
+                arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        } catch (_: Throwable) {
+            null
         }
     }
 

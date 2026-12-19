@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -29,6 +30,7 @@ import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -155,9 +157,10 @@ class UiComponentsTest {
     // ------------------------------------------------------------- Settings
 
     @Test
-    fun settings_sixControlsSnapToLegalStepsAndKeepState() {
+    fun settings_controlsSnapToLegalStepsAndKeepState() {
         val snapshot = mutableStateOf(SettingsSnapshot.DEFAULT)
         val changed = mutableListOf<String>()
+        var saveLocationClicks = 0
         rule.setContent {
             YinYangOrbTheme {
                 SettingsScreen(
@@ -170,6 +173,10 @@ class UiComponentsTest {
                         changed += "ratio:$it"
                         snapshot.value = snapshot.value.copy(ratioPercent = it)
                     },
+                    onAlphaChange = {
+                        changed += "alpha:$it"
+                        snapshot.value = snapshot.value.copy(alphaPercent = it)
+                    },
                     onSideChange = {
                         changed += "side:$it"
                         snapshot.value = snapshot.value.copy(side = it)
@@ -178,6 +185,7 @@ class UiComponentsTest {
                         changed += "height:$it"
                         snapshot.value = snapshot.value.copy(height = it)
                     },
+                    onSaveLocationClick = { saveLocationClicks++ },
                     onOcrLanguageChange = {
                         changed += "ocr:$it"
                         snapshot.value = snapshot.value.copy(ocrLanguage = it)
@@ -186,18 +194,25 @@ class UiComponentsTest {
                 )
             }
         }
-        // 拖动条端点吸附
+        // 拖动条端点吸附：尺寸 80~160 步进 20，仅显示百分比
         rule.onNodeWithTag("size_slider").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
-        rule.runOnIdle { assertEquals(60, snapshot.value.sizePercent) }
-        rule.onNodeWithText("60%（30 dp）").assertIsDisplayed()
-        rule.onNodeWithTag("size_slider").performSemanticsAction(SemanticsActions.SetProgress) { it(7f) }
-        rule.runOnIdle { assertEquals(200, snapshot.value.sizePercent) }
-        rule.onNodeWithText("200%（100 dp）").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(80, snapshot.value.sizePercent) }
+        rule.onNodeWithText("80%").assertIsDisplayed()
+        rule.onNodeWithTag("size_slider").performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
+        rule.runOnIdle { assertEquals(160, snapshot.value.sizePercent) }
+        rule.onNodeWithText("160%").assertIsDisplayed()
 
         rule.onNodeWithTag("ratio_slider").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         rule.runOnIdle { assertEquals(40, snapshot.value.ratioPercent) }
         rule.onNodeWithTag("ratio_slider").performSemanticsAction(SemanticsActions.SetProgress) { it(6f) }
         rule.runOnIdle { assertEquals(100, snapshot.value.ratioPercent) }
+
+        // 透明度 30%~100% 步进 10
+        rule.onNodeWithTag("alpha_slider").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        rule.runOnIdle { assertEquals(30, snapshot.value.alphaPercent) }
+        rule.onNodeWithText("30%").assertIsDisplayed()
+        rule.onNodeWithTag("alpha_slider").performSemanticsAction(SemanticsActions.SetProgress) { it(7f) }
+        rule.runOnIdle { assertEquals(100, snapshot.value.alphaPercent) }
 
         // 位置下拉
         rule.onNodeWithTag("side_dropdown").performClick()
@@ -209,19 +224,24 @@ class UiComponentsTest {
         rule.onNodeWithText("上").performClick()
         rule.runOnIdle { assertEquals(OrbHeightSlot.TOP, snapshot.value.height) }
 
-        // OCR 语言下拉
+        // OCR 自动选项文案仅显示“自动”
+        rule.onNodeWithText("自动").assertIsDisplayed()
         rule.onNodeWithTag("ocr_dropdown").performClick()
         rule.onNodeWithText("日文").performClick()
         rule.runOnIdle { assertEquals(OcrLanguage.JAPANESE, snapshot.value.ocrLanguage) }
 
-        // 保存位置只读展示
+        // 保存位置可点击自定义文件夹，不再显示固定路径说明文本
         rule.onNodeWithText("Pictures/YinYangOrb").assertIsDisplayed()
         rule.onNodeWithTag("save_location").assertExists()
+        rule.onNodeWithTag("save_location").performClick()
+        rule.runOnIdle { assertEquals(1, saveLocationClicks) }
 
-        val legalSizes = (60..200 step 20).toSet()
+        val legalSizes = (80..160 step 20).toSet()
         val legalRatios = (40..100 step 10).toSet()
+        val legalAlphas = (30..100 step 10).toSet()
         assertTrue(changed.filter { it.startsWith("size:") }.all { it.removePrefix("size:").toInt() in legalSizes })
         assertTrue(changed.filter { it.startsWith("ratio:") }.all { it.removePrefix("ratio:").toInt() in legalRatios })
+        assertTrue(changed.filter { it.startsWith("alpha:") }.all { it.removePrefix("alpha:").toInt() in legalAlphas })
     }
 
     @Test
@@ -231,8 +251,8 @@ class UiComponentsTest {
             YinYangOrbTheme {
                 SettingsScreen(
                     snapshot = SettingsSnapshot.DEFAULT,
-                    onSizeChange = {}, onRatioChange = {}, onSideChange = {},
-                    onHeightChange = {}, onOcrLanguageChange = {}, onBack = { back++ }
+                    onSizeChange = {}, onRatioChange = {}, onAlphaChange = {}, onSideChange = {},
+                    onHeightChange = {}, onSaveLocationClick = {}, onOcrLanguageChange = {}, onBack = { back++ }
                 )
             }
         }
@@ -243,8 +263,37 @@ class UiComponentsTest {
     // --------------------------------------------------------- Result panel
 
     @Test
+    fun resultPanel_textSelectionTogglesByDragAndCopiesSelectedText() {
+        var copied: String? = "unset"
+        rule.setContent {
+            YinYangOrbTheme {
+                ResultPanelContent(
+                    state = ResultPanelUiState(text = "abcd"),
+                    onCopyText = { copied = it },
+                    onCopyImage = {}, onSave = {}, onClose = {}, onOutsideClick = {}
+                )
+            }
+        }
+        // 未选择时复制全部（回调传 null）
+        rule.onNodeWithTag("result_copy_text").performClick()
+        rule.runOnIdle { assertNull(copied) }
+
+        // 在文本上滑动选择一段字符
+        rule.onNodeWithTag("result_text").performTouchInput {
+            swipe(start = Offset(2f, 12f), end = Offset(90f, 12f), durationMillis = 200)
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("result_copy_text").performClick()
+        rule.runOnIdle {
+            assertNotNull(copied)
+            assertTrue(copied!!.isNotEmpty() && "abcd".contains(copied!!))
+        }
+    }
+
+    @Test
     fun resultPanel_fourCallbacksAndOutsideClickWork() {
         var copyText = 0
+        var copiedSelection: String? = null
         var copyImage = 0
         var save = 0
         var close = 0
@@ -257,7 +306,10 @@ class UiComponentsTest {
                         imagePng = tinyPng(),
                         canSave = true
                     ),
-                    onCopyText = { copyText++ },
+                    onCopyText = { selected ->
+                        copyText++
+                        copiedSelection = selected
+                    },
                     onCopyImage = { copyImage++ },
                     onSave = { save++ },
                     onClose = { close++ },
@@ -271,6 +323,7 @@ class UiComponentsTest {
         rule.onNodeWithTag("result_close").performClick()
         rule.runOnIdle {
             assertEquals(1, copyText)
+            assertNull(copiedSelection)
             assertEquals(1, copyImage)
             assertEquals(1, save)
             assertEquals(1, close)
@@ -405,8 +458,8 @@ class UiComponentsTest {
                 YinYangOrbTheme(darkTheme = true) {
                     SettingsScreen(
                         snapshot = snapshot.value,
-                        onSizeChange = {}, onRatioChange = {}, onSideChange = {},
-                        onHeightChange = {}, onOcrLanguageChange = {}, onBack = {}
+                        onSizeChange = {}, onRatioChange = {}, onAlphaChange = {}, onSideChange = {},
+                        onHeightChange = {}, onSaveLocationClick = {}, onOcrLanguageChange = {}, onBack = {}
                     )
                 }
             }

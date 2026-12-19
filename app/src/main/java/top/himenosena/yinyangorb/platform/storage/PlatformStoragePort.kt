@@ -23,10 +23,17 @@ class PlatformStoragePort(
     },
     private val permissionRequester: suspend (Context, String) -> Boolean = { ctx, permission ->
         PendingPermissionRequest.request(ctx, permission)
-    }
+    },
+    private val customWriter: CustomFolderWriter = DocumentTreeFolderWriter(context.applicationContext)
 ) : StoragePort {
 
     private val cacheDir: File = File(context.applicationContext.cacheDir, "screenshots")
+    @Volatile
+    private var saveFolderUri: String? = null
+
+    override fun setSaveFolder(uri: String?) {
+        saveFolderUri = uri?.trim()?.takeIf { it.isNotEmpty() }
+    }
 
     override suspend fun cacheScreenshot(image: ImageData): String? = withContext(Dispatchers.IO) {
         try {
@@ -40,6 +47,16 @@ class PlatformStoragePort(
     }
 
     override suspend fun saveScreenshot(image: ImageData, cacheKey: String?): SaveResult {
+        val customUri = saveFolderUri
+        if (customUri != null) {
+            val result = withContext(Dispatchers.IO) {
+                customWriter.writePng(customUri, nameGenerator.next(), image.bytes)
+            }
+            if (result == SaveResult.Success) {
+                deleteCached(cacheKey)
+            }
+            return result
+        }
         if (sdkIntProvider() < Build.VERSION_CODES.Q) {
             if (!permissionChecker(context)) {
                 val granted = permissionRequester(context, Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -80,6 +97,7 @@ class PlatformStoragePort(
     }
 
     override fun hasStoragePermission(): Boolean {
+        if (saveFolderUri != null) return true
         if (sdkIntProvider() >= Build.VERSION_CODES.Q) return true
         return permissionChecker(context)
     }

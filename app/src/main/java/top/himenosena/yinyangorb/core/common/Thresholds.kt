@@ -40,12 +40,15 @@ object Thresholds {
     const val BOTTOM_HEIGHT_GAP_DP: Float = 16f
 
     // 设置档位
-    const val MIN_SIZE_PERCENT: Int = 60
-    const val MAX_SIZE_PERCENT: Int = 200
+    const val MIN_SIZE_PERCENT: Int = 80
+    const val MAX_SIZE_PERCENT: Int = 160
     const val SIZE_STEP_PERCENT: Int = 20
     const val MIN_RATIO_PERCENT: Int = 40
     const val MAX_RATIO_PERCENT: Int = 100
     const val RATIO_STEP_PERCENT: Int = 10
+    const val MIN_ALPHA_PERCENT: Int = 30
+    const val MAX_ALPHA_PERCENT: Int = 100
+    const val ALPHA_STEP_PERCENT: Int = 10
 
     // 表格行归并容差
     const val TABLE_ROW_TOLERANCE_DP: Float = 8f

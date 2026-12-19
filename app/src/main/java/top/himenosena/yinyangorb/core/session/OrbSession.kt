@@ -144,6 +144,7 @@ class OrbSession(
         releaseChecklist.consume()
         state = SessionState.IDLE
         restGeometry = idleGeometry()
+        storage.setSaveFolder(settings.saveFolderUri)
         window.setEventListeners(
             WindowEventListeners(
                 onOutsideTouch = { onOutsideTouch() },
@@ -151,6 +152,7 @@ class OrbSession(
             )
         )
         window.showBall(layout(restGeometry), OrbVisualState())
+        window.setBallAlpha(settings.alpha)
     }
 
     fun refreshSystemState() {
@@ -164,6 +166,8 @@ class OrbSession(
 
     fun onSettingsChanged(snapshot: SettingsSnapshot) {
         settings = snapshot
+        storage.setSaveFolder(snapshot.saveFolderUri)
+        window.setBallAlpha(snapshot.alpha)
         if (!snapshot.isHalfHidden && reveal.expanded) {
             reveal.reset()
         }
@@ -392,23 +396,24 @@ class OrbSession(
     suspend fun onResultAction(action: ResultAction) {
         val current = currentResult
         when (action) {
-            ResultAction.COPY_TEXT -> {
+            is ResultAction.CopyText -> {
                 if (state != SessionState.RESULT_PANEL) return
-                capture.copyToClipboard(current?.text ?: "", null)
+                val text = action.selectedText ?: current?.text ?: ""
+                capture.copyToClipboard(text, null)
                 window.showToast(ToastKey.COPIED)
             }
-            ResultAction.COPY_IMAGE -> {
+            ResultAction.CopyImage -> {
                 if (state != SessionState.RESULT_PANEL) return
                 val image = current?.image ?: return
                 capture.copyToClipboard(null, image)
                 window.showToast(ToastKey.COPIED)
             }
-            ResultAction.SAVE -> {
+            ResultAction.Save -> {
                 if (state != SessionState.RESULT_PANEL) return
                 saveCurrentResult()
             }
-            ResultAction.CLOSE -> closeResult(CloseReason.CLOSE_BUTTON)
-            ResultAction.OUTSIDE_CLICK -> closeResult(CloseReason.OUTSIDE_CLICK)
+            ResultAction.Close -> closeResult(CloseReason.CLOSE_BUTTON)
+            ResultAction.OutsideClick -> closeResult(CloseReason.OUTSIDE_CLICK)
         }
     }
 

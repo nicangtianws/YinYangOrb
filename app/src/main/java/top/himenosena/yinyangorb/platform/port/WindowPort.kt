@@ -27,6 +27,9 @@ interface WindowPort {
     /** 临时允许/禁止球窗口接收触摸（点击穿透注入期间避免球窗口拦截注入的点击）。 */
     fun setBallTouchable(touchable: Boolean)
 
+    /** 设置阴阳玉整体透明度（0.3~1.0）。 */
+    fun setBallAlpha(alpha: Float)
+
     fun showAim(state: AimLayerState)
 
     fun hideAim()

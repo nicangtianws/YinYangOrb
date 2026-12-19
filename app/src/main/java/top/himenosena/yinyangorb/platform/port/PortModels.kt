@@ -77,4 +77,10 @@ enum class ToastKey {
     PROJECTION_FAILED
 }
 
-enum class ResultAction { COPY_TEXT, COPY_IMAGE, SAVE, CLOSE, OUTSIDE_CLICK }
+sealed interface ResultAction {
+    data class CopyText(val selectedText: String? = null) : ResultAction
+    data object CopyImage : ResultAction
+    data object Save : ResultAction
+    data object Close : ResultAction
+    data object OutsideClick : ResultAction
+}

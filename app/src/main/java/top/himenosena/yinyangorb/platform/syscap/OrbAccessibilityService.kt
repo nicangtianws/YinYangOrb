@@ -19,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import top.himenosena.yinyangorb.app.YinYangOrbApp
+import top.himenosena.yinyangorb.core.common.RectD
 import top.himenosena.yinyangorb.core.session.OrbSession
 import top.himenosena.yinyangorb.core.session.ResetSource
 import top.himenosena.yinyangorb.core.settings.SettingsSnapshot
@@ -42,6 +43,8 @@ class OrbAccessibilityService : AccessibilityService() {
     private var storagePort: PlatformStoragePort? = null
     private var tickerJob: Job? = null
     private var permissionTickCounter = 0
+    private var volumeTickCounter = 0
+    private var lastVolumePanelBounds: RectD? = null
     private var screenReceiver: BroadcastReceiver? = null
 
     override fun onServiceConnected() {
@@ -51,11 +54,15 @@ class OrbAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val pkg = event.packageName?.toString() ?: return
+        val type = event.eventType
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val pkg = event.packageName?.toString() ?: ""
             if (pkg.isNotEmpty() && pkg != packageName) {
                 overlayManager?.dispatchForegroundChanged(pkg)
             }
+        }
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            refreshVolumePanelBounds()
         }
     }
 
@@ -106,6 +113,7 @@ class OrbAccessibilityService : AccessibilityService() {
                 while (isActive) {
                     session?.onTick(SystemClock.uptimeMillis())
                     checkOverlayPermissionState()
+                    refreshVolumePanelBoundsIfDue()
                     delay(TICK_INTERVAL_MS)
                 }
             }
@@ -156,6 +164,25 @@ class OrbAccessibilityService : AccessibilityService() {
         capturePort = capture
         storagePort = storage
         session = newSession
+        lastVolumePanelBounds = null
+        refreshVolumePanelBounds()
+    }
+
+    private fun refreshVolumePanelBoundsIfDue() {
+        volumeTickCounter++
+        if (volumeTickCounter % VOLUME_CHECK_INTERVAL_TICKS == 0) {
+            refreshVolumePanelBounds()
+        }
+    }
+
+    private fun refreshVolumePanelBounds() {
+        val manager = overlayManager ?: return
+        val density = resources.displayMetrics.density.coerceAtLeast(0.1f)
+        val bounds = VolumePanelDetector.detectBoundsDp(this, density)
+        if (bounds != lastVolumePanelBounds) {
+            lastVolumePanelBounds = bounds
+            manager.setVolumePanelBounds(bounds)
+        }
     }
 
     private fun checkOverlayPermissionState() {
@@ -180,6 +207,7 @@ class OrbAccessibilityService : AccessibilityService() {
         overlayManager = null
         capturePort = null
         storagePort = null
+        lastVolumePanelBounds = null
     }
 
     private fun registerSystemReceivers() {
@@ -218,6 +246,7 @@ class OrbAccessibilityService : AccessibilityService() {
     companion object {
         private const val TICK_INTERVAL_MS = 50L
         private const val PERMISSION_CHECK_INTERVAL_TICKS = 20
+        private const val VOLUME_CHECK_INTERVAL_TICKS = 10
         private const val ACTION_PHONE_STATE = "android.intent.action.PHONE_STATE"
         private const val EXTRA_STATE = "state"
     }

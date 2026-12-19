@@ -13,7 +13,10 @@ interface StoragePort {
     /** 先缓存到应用私有目录，返回缓存 key；失败返回 null。 */
     suspend fun cacheScreenshot(image: ImageData): String?
 
-    /** 写入相册 Pictures/YinYangOrb（API 24~28 由实现方处理权限申请）。 */
+    /** 设置自定义保存目录（SAF tree URI）；null 表示默认 Pictures/YinYangOrb。 */
+    fun setSaveFolder(uri: String?)
+
+    /** 写入当前保存目录（默认 Pictures/YinYangOrb；自定义目录经 SAF 写入）。 */
     suspend fun saveScreenshot(image: ImageData, cacheKey: String?): SaveResult
 
     fun deleteCached(cacheKey: String?)

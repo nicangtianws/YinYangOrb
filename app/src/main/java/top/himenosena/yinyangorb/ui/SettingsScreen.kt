@@ -1,5 +1,6 @@
 package top.himenosena.yinyangorb.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,15 +51,19 @@ private val SIZE_OPTIONS: List<Int> =
     (Thresholds.MIN_SIZE_PERCENT..Thresholds.MAX_SIZE_PERCENT step Thresholds.SIZE_STEP_PERCENT).toList()
 private val RATIO_OPTIONS: List<Int> =
     (Thresholds.MIN_RATIO_PERCENT..Thresholds.MAX_RATIO_PERCENT step Thresholds.RATIO_STEP_PERCENT).toList()
+private val ALPHA_OPTIONS: List<Int> =
+    (Thresholds.MIN_ALPHA_PERCENT..Thresholds.MAX_ALPHA_PERCENT step Thresholds.ALPHA_STEP_PERCENT).toList()
 
-/** 设置页：六控件 + 保存位置只读。 */
+/** 设置页：阴阳玉尺寸/比例/透明度/位置/高度 + 截图保存位置（点击选择）+ OCR 语言。 */
 @Composable
 fun SettingsScreen(
     snapshot: SettingsSnapshot,
     onSizeChange: (Int) -> Unit,
     onRatioChange: (Int) -> Unit,
+    onAlphaChange: (Int) -> Unit,
     onSideChange: (EdgeSide) -> Unit,
     onHeightChange: (OrbHeightSlot) -> Unit,
+    onSaveLocationClick: () -> Unit,
     onOcrLanguageChange: (OcrLanguage) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -110,11 +115,7 @@ fun SettingsScreen(
                     .takeIf { it >= 0 } ?: SIZE_OPTIONS.indexOf(SettingsDefaults.SIZE_PERCENT)
                 StepSlider(
                     label = stringResource(R.string.settings_size),
-                    valueText = stringResource(
-                        R.string.settings_size_value,
-                        sizeValue,
-                        (Thresholds.BASE_ORB_DP * sizeValue / SettingsDefaults.RATIO_PERCENT + 0.5f).toInt()
-                    ),
+                    valueText = stringResource(R.string.settings_size_value, sizeValue),
                     index = sizeIndex,
                     values = SIZE_OPTIONS,
                     onChange = onSizeChange,
@@ -131,6 +132,18 @@ fun SettingsScreen(
                     values = RATIO_OPTIONS,
                     onChange = onRatioChange,
                     tag = "ratio_slider"
+                )
+
+                val alphaValue = SettingsSanitizer.alphaPercent(snapshot.alphaPercent)
+                val alphaIndex = ALPHA_OPTIONS.indexOf(alphaValue)
+                    .takeIf { it >= 0 } ?: ALPHA_OPTIONS.indexOf(SettingsDefaults.ALPHA_PERCENT)
+                StepSlider(
+                    label = stringResource(R.string.settings_alpha),
+                    valueText = stringResource(R.string.settings_alpha_value, alphaValue),
+                    index = alphaIndex,
+                    values = ALPHA_OPTIONS,
+                    onChange = onAlphaChange,
+                    tag = "alpha_slider"
                 )
 
                 DropdownField(
@@ -161,7 +174,13 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 SectionTitle(stringResource(R.string.settings_group_capture))
 
-                Column(modifier = Modifier.fillMaxWidth().testTag("save_location")) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onSaveLocationClick)
+                        .testTag("save_location")
+                        .padding(vertical = 4.dp)
+                ) {
                     Text(
                         text = stringResource(R.string.settings_save_location),
                         style = MaterialTheme.typography.titleSmall,
@@ -173,12 +192,6 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.settings_save_location_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 

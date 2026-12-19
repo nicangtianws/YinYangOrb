@@ -45,15 +45,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import top.himenosena.yinyangorb.R
@@ -71,7 +77,7 @@ private const val ROTATE_STEP = 90f
 @Composable
 fun ResultPanelContent(
     state: ResultPanelUiState,
-    onCopyText: () -> Unit,
+    onCopyText: (String?) -> Unit,
     onCopyImage: () -> Unit,
     onSave: () -> Unit,
     onClose: () -> Unit,
@@ -149,6 +155,62 @@ fun ResultPanelContent(
                 } else {
                     state.text
                 }
+                var selected by remember(state.text) { mutableStateOf(emptySet<Int>()) }
+                var textLayout by remember(state.text) { mutableStateOf<TextLayoutResult?>(null) }
+                val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                val maxHeightPx = with(LocalDensity.current) { maxTextHeight.toPx() }
+                val selectionInput = if (state.text.isNotEmpty()) {
+                    Modifier.pointerInput(state.text) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val layout = textLayout ?: return@awaitEachGesture
+                            val length = state.text.length
+                            if (length == 0) return@awaitEachGesture
+                            val overflow = layout.size.height > maxHeightPx + 0.5f
+                            val visited = HashSet<Int>()
+                            fun toggleAt(position: Offset) {
+                                val raw = layout.getOffsetForPosition(position)
+                                val index = raw.coerceIn(0, length - 1)
+                                if (state.text[index] == '\n') return
+                                if (visited.add(index)) {
+                                    selected = toggledSelection(selected, index, length)
+                                }
+                            }
+                            if (overflow) {
+                                // 文本超出 5 行时保留竖向滚动；仅点击选择/取消单个字符，不拦截滑动
+                                var moved = false
+                                var lastPosition = down.position
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                        moved = true
+                                    }
+                                    lastPosition = change.position
+                                    if (!change.pressed) break
+                                }
+                                if (!moved) {
+                                    toggleAt(lastPosition)
+                                }
+                                return@awaitEachGesture
+                            }
+                            toggleAt(down.position)
+                            down.consume()
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                toggleAt(change.position)
+                                change.consume()
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
                 Text(
                     text = displayText,
                     style = MaterialTheme.typography.bodyLarge,
@@ -157,10 +219,33 @@ fun ResultPanelContent(
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
+                    onTextLayout = { textLayout = it },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = maxTextHeight)
                         .verticalScroll(rememberScrollState())
+                        .then(selectionInput)
+                        .drawWithContent {
+                            drawContent()
+                            val layout = textLayout
+                            if (layout != null && selected.isNotEmpty()) {
+                                for (run in selectionRuns(state.text, selected)) {
+                                    val startBox = layout.getBoundingBox(run.start)
+                                    val endBox = layout.getBoundingBox(run.endExclusive - 1)
+                                    val left = minOf(startBox.left, endBox.left)
+                                    val right = maxOf(startBox.right, endBox.right)
+                                    val top = minOf(startBox.top, endBox.top)
+                                    val bottom = maxOf(startBox.bottom, endBox.bottom)
+                                    if (right > left) {
+                                        drawRect(
+                                            color = highlightColor,
+                                            topLeft = Offset(left, top),
+                                            size = Size(right - left, bottom - top)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         .testTag("result_text")
                 )
 
@@ -170,8 +255,24 @@ fun ResultPanelContent(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (state.saved) {
+                        Text(
+                            text = stringResource(R.string.result_saved),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("result_saved_label")
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
                     TextButton(
-                        onClick = onCopyText,
+                        onClick = {
+                            val selectedPayload = if (selected.isEmpty()) {
+                                null
+                            } else {
+                                selectedText(state.text, selected)
+                            }
+                            onCopyText(selectedPayload)
+                        },
                         modifier = Modifier.testTag("result_copy_text")
                     ) {
                         Icon(
@@ -181,15 +282,6 @@ fun ResultPanelContent(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(text = stringResource(R.string.result_copy_text))
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    if (state.saved) {
-                        Text(
-                            text = stringResource(R.string.result_saved),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.testTag("result_saved_label")
-                        )
                     }
                 }
 
@@ -249,7 +341,7 @@ fun ResultPanelContent(
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 IconButton(
@@ -318,6 +410,7 @@ fun ResultPanelContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             TextButton(

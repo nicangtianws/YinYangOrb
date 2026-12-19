@@ -120,6 +120,11 @@ class OverlayManagerTest {
         // 重复设置幂等
         manager.setBallTouchable(true)
         assertEquals(0, ball.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        // 透明度设置作用于球视图
+        manager.setBallAlpha(0.3f)
+        assertEquals(0.3f, manager.ballViewForTest()!!.alpha, 0.001f)
+        manager.setBallAlpha(1.5f)
+        assertEquals(1f, manager.ballViewForTest()!!.alpha, 0.001f)
     }
 
     @Test
@@ -312,6 +317,45 @@ class OverlayManagerTest {
             assertEquals(View.INVISIBLE, view.visibility)
         }
         assertTrue(lastAction == null)
+    }
+
+    @Test
+    fun volumePanelExcludesOnlyOverlappingRegionWithTouchProxies() {
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val shadow = Shadows.shadowOf(wm) as org.robolectric.shadows.ShadowWindowManagerImpl
+        val baseCount = shadow.views.size
+        manager.showBall(layout(cx = 100f, cy = 200f), OrbVisualState())
+        assertEquals(baseCount, shadow.views.size)
+
+        // 面板完全覆盖球窗口时：不生成代理，球窗口不可触摸
+        manager.setVolumePanelBounds(RectD(40f, 140f, 180f, 260f))
+        assertTrue(manager.ballLayoutParamsForTest()!!.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+        assertEquals(baseCount, shadow.views.size)
+
+        // 面板只覆盖球窗口中间区域：分解为上下左右 4 个代理区域，球其余部分仍可触摸
+        val ballWindow = Rect(30, 130, 170, 270)
+        val panel = Rect(80, 180, 120, 220)
+        val pieces = manager.remainingTouchRectsForTest(ballWindow, panel)
+        assertEquals(
+            listOf(
+                Rect(30, 130, 170, 180),
+                Rect(30, 220, 170, 270),
+                Rect(30, 180, 80, 220),
+                Rect(120, 180, 170, 220)
+            ),
+            pieces
+        )
+        // 无交集返回整个球窗口；完全覆盖返回空
+        assertEquals(listOf(Rect(ballWindow)), manager.remainingTouchRectsForTest(ballWindow, Rect(500, 500, 600, 600)))
+        assertTrue(manager.remainingTouchRectsForTest(ballWindow, Rect(0, 0, 300, 300)).isEmpty())
+
+        manager.setVolumePanelBounds(RectD(80f, 180f, 120f, 220f))
+        assertTrue(manager.ballLayoutParamsForTest()!!.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+        assertEquals(baseCount + 4, shadow.views.size)
+
+        manager.setVolumePanelBounds(null)
+        assertEquals(0, manager.ballLayoutParamsForTest()!!.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        assertEquals(baseCount, shadow.views.size)
     }
 
     @Test

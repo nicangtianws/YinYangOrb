@@ -57,6 +57,6 @@
 ## 收口记录
 
 - 全量命令：`./gradlew clean :app:assembleDebug :app:testDebugUnitTest :app:check` → BUILD SUCCESSFUL
-- 单测：99 个用例全部通过（A 档 64、B 档 34、MockK 冒烟 1）
+- 单测：106 个用例全部通过（A 档 66、B 档 39、MockK 冒烟 1）
 - 静态检查：`checkCoreNoAndroid` / `checkPlatformNoThresholds` / `checkUiNoPlatform` 全绿，并已做“故意写坏 → 变红 → 撤回”验证
 - 设备验证：模拟器 API 36（1280×2856，x86_64）与真机 Pixel 9 Pro API 36（960×2142，arm64-v8a）均完成安装、主页、授权、悬浮球、取词、截图 OCR、保存、手势验证；详见 `doc/report/`

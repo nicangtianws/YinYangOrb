@@ -6,6 +6,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import java.io.File
 import java.io.IOException
@@ -57,6 +58,38 @@ class UniquePngNameGenerator(
 /** 相册写入抽象，便于测试注入异常分类。 */
 interface GalleryWriter {
     fun writePng(displayName: String, pngBytes: ByteArray): SaveResult
+}
+
+/** 自定义文件夹写入抽象（SAF tree URI）。 */
+interface CustomFolderWriter {
+    fun writePng(treeUriString: String, displayName: String, pngBytes: ByteArray): SaveResult
+}
+
+/** 通过 SAF DocumentsContract 向用户所选目录写入 PNG。 */
+class DocumentTreeFolderWriter(private val context: Context) : CustomFolderWriter {
+    override fun writePng(treeUriString: String, displayName: String, pngBytes: ByteArray): SaveResult {
+        return try {
+            val treeUri = Uri.parse(treeUriString)
+            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+            val resolver = context.contentResolver
+            val newUri = DocumentsContract.createDocument(resolver, parentUri, MediaStoreGalleryWriter.MIME_PNG, displayName)
+                ?: return SaveResult.GalleryUnavailable
+            try {
+                val out = resolver.openOutputStream(newUri) ?: return SaveResult.GalleryUnavailable
+                out.use { it.write(pngBytes) }
+                SaveResult.Success
+            } catch (throwable: Throwable) {
+                runCatching { DocumentsContract.deleteDocument(resolver, newUri) }
+                throw throwable
+            }
+        } catch (throwable: Throwable) {
+            when (SaveFailureClassifier.classify(throwable)) {
+                SaveResult.NoSpace -> SaveResult.NoSpace
+                else -> SaveResult.GalleryUnavailable
+            }
+        }
+    }
 }
 
 /** MediaStore 写入实现：API 29+ 走分区存储；24~28 写公共 Pictures 目录并插入相册。 */

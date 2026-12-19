@@ -25,7 +25,7 @@ class CoreOrbTest {
 
     @Test
     fun t1_geometryMatrixMatchesDiameterVisibleWidthAndEdge() {
-        val sizes = listOf(60, 100, 200)
+        val sizes = listOf(80, 100, 160)
         val ratios = listOf(40, 100, 70)
         for (side in EdgeSide.entries) {
             for (size in sizes) {
@@ -325,8 +325,8 @@ class CoreOrbTest {
         assertTrue(left.hitZoneContains(70f, 1000f))
         assertFalse(left.hitZoneContains(70.1f, 1000f))
 
-        // 60% / 200% 尺寸下整个球体可见区域都在热区内
-        for (size in listOf(60, 200)) {
+        // 80% / 160% 尺寸下整个球体可见区域都在热区内
+        for (size in listOf(80, 160)) {
             val g = OrbGeometryCalculator.compute(snapshot(size = size), screen)
             assertTrue(g.hitZoneContains(g.centerXDp, g.centerYDp))
             assertTrue(g.hitZoneContains(g.visibleRect.left + 0.1f, g.centerYDp))
@@ -334,7 +334,7 @@ class CoreOrbTest {
         }
 
         // 位移死区仍为绝对 12dp，不随尺寸缩放：12dp 内不定态，13dp 起拖
-        for (size in listOf(60, 200)) {
+        for (size in listOf(80, 160)) {
             val tracker = OrbPressTracker()
             tracker.onDown(0f, 0f, 0L)
             assertNull(tracker.onMove(12f, 0f, 100L))

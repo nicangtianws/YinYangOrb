@@ -80,8 +80,8 @@ class UiWideTest {
                 YinYangOrbTheme {
                     SettingsScreen(
                         snapshot = SettingsSnapshot.DEFAULT,
-                        onSizeChange = {}, onRatioChange = {}, onSideChange = {},
-                        onHeightChange = {}, onOcrLanguageChange = {}, onBack = {}
+                        onSizeChange = {}, onRatioChange = {}, onAlphaChange = {}, onSideChange = {},
+                        onHeightChange = {}, onSaveLocationClick = {}, onOcrLanguageChange = {}, onBack = {}
                     )
                 }
             }

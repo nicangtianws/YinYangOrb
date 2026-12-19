@@ -49,6 +49,15 @@ class FakeGalleryWriter : GalleryWriter {
     }
 }
 
+class FakeCustomFolderWriter : CustomFolderWriter {
+    var result: SaveResult = SaveResult.Success
+    val calls = mutableListOf<Triple<String, String, ByteArray>>()
+    override fun writePng(treeUriString: String, displayName: String, pngBytes: ByteArray): SaveResult {
+        calls += Triple(treeUriString, displayName, pngBytes)
+        return result
+    }
+}
+
 class FakeMediaProvider : ContentProvider() {
     companion object {
         var insertedValues: ContentValues? = null
@@ -189,8 +198,59 @@ class PlatformStorageTest {
     }
 
     @Test
-    fun t2_hasStoragePermissionBranchBySdk() {
-        var checkerCalls = 0
+    fun customFolderWritesViaSafWithoutStoragePermission() = runBlocking {
+        val gallery = FakeGalleryWriter()
+        val custom = FakeCustomFolderWriter()
+        var requested = 0
+        val port = PlatformStoragePort(
+            context = context,
+            writer = gallery,
+            nameGenerator = UniquePngNameGenerator { 1_700_000_000_000L },
+            sdkIntProvider = { 28 },
+            permissionChecker = { false },
+            permissionRequester = { _, _ -> requested++; false },
+            customWriter = custom
+        )
+        val treeUri = "content://com.android.externalstorage.documents/tree/primary%3APictures%2FMyShots"
+        port.setSaveFolder(treeUri)
+        assertTrue(port.hasStoragePermission())
+        val cacheKey = port.cacheScreenshot(sampleImage)!!
+        assertEquals(SaveResult.Success, port.saveScreenshot(sampleImage, cacheKey))
+        assertEquals(0, requested)
+        assertTrue(gallery.calls.isEmpty())
+        assertEquals(1, custom.calls.size)
+        assertEquals(treeUri, custom.calls.first().first)
+        assertTrue(custom.calls.first().second.endsWith(".png"))
+        assertTrue(custom.calls.first().third.contentEquals(sampleImage.bytes))
+        assertFalse(File(cacheKey).exists())
+
+        // 失败保留缓存
+        val key2 = port.cacheScreenshot(sampleImage)!!
+        custom.result = SaveResult.GalleryUnavailable
+        assertEquals(SaveResult.GalleryUnavailable, port.saveScreenshot(sampleImage, key2))
+        assertTrue(File(key2).exists())
+
+        // 清空自定义目录后恢复默认相册写入
+        port.setSaveFolder(null)
+        custom.result = SaveResult.Success
+        val key3 = port.cacheScreenshot(sampleImage)!!
+        // 授予旧版存储权限走默认路径
+        val defaultPort = PlatformStoragePort(
+            context = context,
+            writer = gallery,
+            nameGenerator = UniquePngNameGenerator { 1_700_000_000_000L },
+            sdkIntProvider = { 29 },
+            customWriter = custom
+        )
+        defaultPort.setSaveFolder(null)
+        assertEquals(SaveResult.Success, defaultPort.saveScreenshot(sampleImage, null))
+        assertEquals(1, gallery.calls.size)
+        assertEquals(2, custom.calls.size)
+        port.deleteCached(key3)
+    }
+
+    @Test
+    fun t2_hasStoragePermissionBranchBySdk() {        var checkerCalls = 0
         val port28 = PlatformStoragePort(
             context = context,
             writer = FakeGalleryWriter(),

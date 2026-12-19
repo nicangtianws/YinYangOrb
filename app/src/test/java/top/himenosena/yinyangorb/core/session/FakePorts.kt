@@ -169,6 +169,11 @@ class FakeWindowPort : WindowPort {
         ballTouchableHistory += touchable
     }
 
+    var ballAlphaValue: Float = 1f
+    override fun setBallAlpha(alpha: Float) {
+        ballAlphaValue = alpha
+    }
+
     override fun showAim(state: AimLayerState) {
         aimCalls++
         aimVisible = state.visible
@@ -226,11 +231,18 @@ class FakeStoragePort : StoragePort {
     var cacheResult: String? = "cache_key"
     var saveResult: SaveResult = SaveResult.Success
     var permission: Boolean = true
+    var saveFolderUri: String? = null
+    val saveFolderHistory = mutableListOf<String?>()
 
     val cachedImages = mutableListOf<ImageData>()
     val savedCalls = mutableListOf<Pair<ImageData, String?>>()
     val deletedKeys = mutableListOf<String?>()
     var clearUnsavedCalls: Int = 0
+
+    override fun setSaveFolder(uri: String?) {
+        saveFolderUri = uri
+        saveFolderHistory += uri
+    }
 
     override suspend fun cacheScreenshot(image: ImageData): String? {
         cachedImages += image

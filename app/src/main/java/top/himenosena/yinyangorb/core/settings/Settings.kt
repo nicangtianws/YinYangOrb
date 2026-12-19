@@ -15,6 +15,7 @@ enum class OcrLanguage { AUTO, CHINESE, JAPANESE }
 object SettingsDefaults {
     const val SIZE_PERCENT: Int = 100
     const val RATIO_PERCENT: Int = 100
+    const val ALPHA_PERCENT: Int = 100
     val SIDE: EdgeSide = EdgeSide.RIGHT
     val HEIGHT: OrbHeightSlot = OrbHeightSlot.MIDDLE
     val OCR_LANGUAGE: OcrLanguage = OcrLanguage.AUTO
@@ -32,6 +33,8 @@ object SettingsSanitizer {
 
     fun ratioPercent(raw: Int): Int = snap(raw, Thresholds.MIN_RATIO_PERCENT, Thresholds.MAX_RATIO_PERCENT, Thresholds.RATIO_STEP_PERCENT)
 
+    fun alphaPercent(raw: Int): Int = snap(raw, Thresholds.MIN_ALPHA_PERCENT, Thresholds.MAX_ALPHA_PERCENT, Thresholds.ALPHA_STEP_PERCENT)
+
     private fun snap(raw: Int, min: Int, max: Int, step: Int): Int {
         val clamped = raw.coerceIn(min, max)
         val steps = ((clamped - min) + step / 2) / step
@@ -46,10 +49,13 @@ data class SettingsSnapshot(
     val side: EdgeSide = SettingsDefaults.SIDE,
     val height: OrbHeightSlot = SettingsDefaults.HEIGHT,
     val ocrLanguage: OcrLanguage = SettingsDefaults.OCR_LANGUAGE,
-    val saveLocation: String = SettingsDefaults.SAVE_LOCATION
+    val saveLocation: String = SettingsDefaults.SAVE_LOCATION,
+    val alphaPercent: Int = SettingsDefaults.ALPHA_PERCENT,
+    val saveFolderUri: String? = null
 ) {
     val diameterDp: Float get() = Thresholds.BASE_ORB_DP * sizePercent / 100f
     val visibleWidthDp: Float get() = diameterDp * ratioPercent / 100f
+    val alpha: Float get() = alphaPercent / 100f
     val isHalfHidden: Boolean get() = ratioPercent < SettingsDefaults.RATIO_PERCENT
 
     companion object {
@@ -63,13 +69,19 @@ class MutableSettingsDraft(
     ratioPercent: Int = SettingsDefaults.RATIO_PERCENT,
     side: EdgeSide = SettingsDefaults.SIDE,
     height: OrbHeightSlot = SettingsDefaults.HEIGHT,
-    ocrLanguage: OcrLanguage = SettingsDefaults.OCR_LANGUAGE
+    ocrLanguage: OcrLanguage = SettingsDefaults.OCR_LANGUAGE,
+    alphaPercent: Int = SettingsDefaults.ALPHA_PERCENT,
+    saveLocation: String = SettingsDefaults.SAVE_LOCATION,
+    saveFolderUri: String? = null
 ) {
     var sizePercent: Int = sizePercent
     var ratioPercent: Int = ratioPercent
     var side: EdgeSide = side
     var height: OrbHeightSlot = height
     var ocrLanguage: OcrLanguage = ocrLanguage
+    var alphaPercent: Int = alphaPercent
+    var saveLocation: String = saveLocation
+    var saveFolderUri: String? = saveFolderUri
 
     fun snapshot(): SettingsSnapshot = SettingsSnapshot(
         sizePercent = SettingsSanitizer.sizePercent(sizePercent),
@@ -77,7 +89,9 @@ class MutableSettingsDraft(
         side = side,
         height = height,
         ocrLanguage = ocrLanguage,
-        saveLocation = SettingsDefaults.SAVE_LOCATION
+        saveLocation = saveLocation,
+        alphaPercent = SettingsSanitizer.alphaPercent(alphaPercent),
+        saveFolderUri = saveFolderUri
     )
 }
 
@@ -94,42 +108,66 @@ interface SettingsPersistence {
 object SettingsCodec {
     const val KEY_SIZE_PERCENT = "orb_size_percent"
     const val KEY_RATIO_PERCENT = "orb_ratio_percent"
+    const val KEY_ALPHA_PERCENT = "orb_alpha_percent"
     const val KEY_SIDE = "orb_side"
     const val KEY_HEIGHT = "orb_height"
     const val KEY_OCR_LANGUAGE = "ocr_language"
     const val KEY_SAVE_LOCATION = "save_location"
+    const val KEY_SAVE_FOLDER_URI = "save_folder_uri"
 
     val persistedKeys: List<String> = listOf(
         KEY_SIZE_PERCENT,
         KEY_RATIO_PERCENT,
+        KEY_ALPHA_PERCENT,
         KEY_SIDE,
         KEY_HEIGHT,
-        KEY_OCR_LANGUAGE
+        KEY_OCR_LANGUAGE,
+        KEY_SAVE_LOCATION,
+        KEY_SAVE_FOLDER_URI
     )
 
-    fun encode(snapshot: SettingsSnapshot): Map<String, String> = mapOf(
-        KEY_SIZE_PERCENT to SettingsSanitizer.sizePercent(snapshot.sizePercent).toString(),
-        KEY_RATIO_PERCENT to SettingsSanitizer.ratioPercent(snapshot.ratioPercent).toString(),
-        KEY_SIDE to snapshot.side.name,
-        KEY_HEIGHT to snapshot.height.name,
-        KEY_OCR_LANGUAGE to snapshot.ocrLanguage.name
-    )
+    fun encode(snapshot: SettingsSnapshot): Map<String, String> {
+        val result = linkedMapOf(
+            KEY_SIZE_PERCENT to SettingsSanitizer.sizePercent(snapshot.sizePercent).toString(),
+            KEY_RATIO_PERCENT to SettingsSanitizer.ratioPercent(snapshot.ratioPercent).toString(),
+            KEY_ALPHA_PERCENT to SettingsSanitizer.alphaPercent(snapshot.alphaPercent).toString(),
+            KEY_SIDE to snapshot.side.name,
+            KEY_HEIGHT to snapshot.height.name,
+            KEY_OCR_LANGUAGE to snapshot.ocrLanguage.name
+        )
+        val folderUri = snapshot.saveFolderUri?.trim()
+        if (!folderUri.isNullOrEmpty()) {
+            result[KEY_SAVE_FOLDER_URI] = folderUri
+            result[KEY_SAVE_LOCATION] = snapshot.saveLocation
+        }
+        return result
+    }
 
     fun decode(raw: Map<String, String?>): SettingsSnapshot {
         val size = raw[KEY_SIZE_PERCENT]?.trim()?.toIntOrNull()
             ?.let { SettingsSanitizer.sizePercent(it) } ?: SettingsDefaults.SIZE_PERCENT
         val ratio = raw[KEY_RATIO_PERCENT]?.trim()?.toIntOrNull()
             ?.let { SettingsSanitizer.ratioPercent(it) } ?: SettingsDefaults.RATIO_PERCENT
+        val alpha = raw[KEY_ALPHA_PERCENT]?.trim()?.toIntOrNull()
+            ?.let { SettingsSanitizer.alphaPercent(it) } ?: SettingsDefaults.ALPHA_PERCENT
         val side = parseEnum<EdgeSide>(raw[KEY_SIDE]) ?: SettingsDefaults.SIDE
         val height = parseEnum<OrbHeightSlot>(raw[KEY_HEIGHT]) ?: SettingsDefaults.HEIGHT
         val ocr = parseEnum<OcrLanguage>(raw[KEY_OCR_LANGUAGE]) ?: SettingsDefaults.OCR_LANGUAGE
+        val folderUri = raw[KEY_SAVE_FOLDER_URI]?.trim()?.takeIf { it.isNotEmpty() }
+        val saveLocation = if (folderUri != null) {
+            raw[KEY_SAVE_LOCATION]?.trim()?.takeIf { it.isNotEmpty() } ?: SettingsDefaults.SAVE_LOCATION
+        } else {
+            SettingsDefaults.SAVE_LOCATION
+        }
         return SettingsSnapshot(
             sizePercent = size,
             ratioPercent = ratio,
             side = side,
             height = height,
             ocrLanguage = ocr,
-            saveLocation = SettingsDefaults.SAVE_LOCATION
+            saveLocation = saveLocation,
+            alphaPercent = alpha,
+            saveFolderUri = folderUri
         )
     }
 

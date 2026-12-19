@@ -1,4 +1,4 @@
-package top.himenosena.yinyangorb.core.session
+﻿package top.himenosena.yinyangorb.core.session
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -138,7 +138,7 @@ class CoreSessionTest {
         env.session.onTick(2600L)
         runBlocking { env.session.onPointerUp(900f, 900f, 2700L) }
         seen += env.session.state
-        runBlocking { env.session.onResultAction(ResultAction.CLOSE) }
+        runBlocking { env.session.onResultAction(ResultAction.Close) }
         seen += env.session.state
 
         env.capture.nodes = listOf(env.node())
@@ -158,7 +158,7 @@ class CoreSessionTest {
         val env2 = Env()
         env2.session.onPointerMove(100f, 100f, 10L)
         runBlocking { env2.session.onPointerUp(100f, 100f, 20L) }
-        runBlocking { env2.session.onResultAction(ResultAction.CLOSE) }
+        runBlocking { env2.session.onResultAction(ResultAction.Close) }
         env2.session.onTick(99999L)
         assertEquals(SessionState.IDLE, env2.session.state)
 
@@ -573,7 +573,7 @@ class CoreSessionTest {
             env.session.onTick(base + 1600L)
             env.session.onPointerUp(900f, 900f, base + 1700L)
             assertEquals(SessionState.RESULT_PANEL, env.session.state)
-            env.session.onResultAction(ResultAction.CLOSE)
+            env.session.onResultAction(ResultAction.Close)
             assertEquals(SessionState.IDLE, env.session.state)
             assertNull(env.session.currentResult)
         }
@@ -614,13 +614,13 @@ class CoreSessionTest {
         env.capture.defaultOcr = "text"
         env.finishSelection()
         env.storage.saveResult = SaveResult.NoSpace
-        env.session.onResultAction(ResultAction.SAVE)
+        env.session.onResultAction(ResultAction.Save)
         assertEquals(SessionState.RESULT_PANEL, env.session.state)
         assertTrue(env.window.resultVisible)
         assertNotNull(env.session.currentResult?.image)
         assertTrue(env.storage.deletedKeys.isEmpty())
         assertEquals(listOf(ToastKey.SAVE_FAILED), env.window.toasts)
-        env.session.onResultAction(ResultAction.CLOSE)
+        env.session.onResultAction(ResultAction.Close)
         assertEquals(SessionState.IDLE, env.session.state)
         assertTrue(env.storage.deletedKeys.contains("cache_key"))
 
@@ -628,7 +628,7 @@ class CoreSessionTest {
         val gallery = Env()
         gallery.finishSelection()
         gallery.storage.saveResult = SaveResult.GalleryUnavailable
-        gallery.session.onResultAction(ResultAction.SAVE)
+        gallery.session.onResultAction(ResultAction.Save)
         assertEquals(SessionState.RESULT_PANEL, gallery.session.state)
         assertEquals(listOf(ToastKey.SAVE_FAILED), gallery.window.toasts)
 
@@ -636,7 +636,7 @@ class CoreSessionTest {
         val noPerm = Env(sdk = 28)
         noPerm.finishSelection()
         noPerm.storage.saveResult = SaveResult.NoPermission
-        noPerm.session.onResultAction(ResultAction.SAVE)
+        noPerm.session.onResultAction(ResultAction.Save)
         assertEquals(SessionState.IDLE, noPerm.session.state)
         assertFalse(noPerm.window.resultVisible)
         assertNull(noPerm.session.currentResult)
@@ -662,7 +662,7 @@ class CoreSessionTest {
         val closeBtn = Env()
         closeBtn.capture.defaultOcr = "abc"
         closeBtn.finishSelection()
-        closeBtn.session.onResultAction(ResultAction.CLOSE)
+        closeBtn.session.onResultAction(ResultAction.Close)
         assertEquals(SessionState.IDLE, closeBtn.session.state)
         assertEquals(1, closeBtn.capture.releaseCalls.size)
         assertTrue(closeBtn.storage.deletedKeys.contains("cache_key"))
@@ -672,7 +672,7 @@ class CoreSessionTest {
         val outside = Env()
         outside.capture.defaultOcr = "abc"
         outside.finishSelection()
-        outside.session.onResultAction(ResultAction.OUTSIDE_CLICK)
+        outside.session.onResultAction(ResultAction.OutsideClick)
         assertEquals(SessionState.IDLE, outside.session.state)
         assertEquals(1, outside.capture.releaseCalls.size)
         assertFalse(outside.window.resultVisible)
@@ -718,22 +718,22 @@ class CoreSessionTest {
         val env = Env()
         env.capture.defaultOcr = "copy me"
         env.finishSelection()
-        env.session.onResultAction(ResultAction.COPY_TEXT)
+        env.session.onResultAction(ResultAction.CopyText())
         assertEquals("copy me", env.capture.copyCalls.last().first)
         assertEquals(listOf(ToastKey.COPIED), env.window.toasts)
 
-        env.session.onResultAction(ResultAction.COPY_IMAGE)
+        env.session.onResultAction(ResultAction.CopyImage)
         assertNotNull(env.capture.copyCalls.last().second)
         assertEquals(2, env.window.toasts.size)
 
-        env.session.onResultAction(ResultAction.SAVE)
+        env.session.onResultAction(ResultAction.Save)
         assertEquals(1, env.storage.savedCalls.size)
         assertEquals(listOf<ToastKey>(ToastKey.COPIED, ToastKey.COPIED, ToastKey.SAVED), env.window.toasts)
         assertTrue(env.session.currentResult?.saved ?: false)
         assertTrue(env.window.lastResult?.saved ?: false)
         val deletesAfterSave = env.storage.deletedKeys.size
 
-        env.session.onResultAction(ResultAction.CLOSE)
+        env.session.onResultAction(ResultAction.Close)
         assertEquals(SessionState.IDLE, env.session.state)
         assertEquals(deletesAfterSave, env.storage.deletedKeys.size)
         assertEquals(1, env.capture.releaseCalls.size)
@@ -747,7 +747,7 @@ class CoreSessionTest {
         val noPerm = Env(sdk = 28)
         noPerm.finishSelection()
         noPerm.storage.saveResult = SaveResult.NoPermission
-        noPerm.session.onResultAction(ResultAction.SAVE)
+        noPerm.session.onResultAction(ResultAction.Save)
         assertEquals(SessionState.IDLE, noPerm.session.state)
 
         // 行 4：24~29 拒绝投屏授权
@@ -790,7 +790,7 @@ class CoreSessionTest {
         val saveFail = Env()
         saveFail.finishSelection()
         saveFail.storage.saveResult = SaveResult.GalleryUnavailable
-        saveFail.session.onResultAction(ResultAction.SAVE)
+        saveFail.session.onResultAction(ResultAction.Save)
         assertEquals(listOf(ToastKey.SAVE_FAILED), saveFail.window.toasts)
         assertEquals(SessionState.RESULT_PANEL, saveFail.session.state)
 
@@ -804,6 +804,34 @@ class CoreSessionTest {
             assertFalse(env.window.resultVisible)
             assertEquals(1, env.capture.releaseCalls.size)
         }
+    }
+
+    @Test
+    fun settingsAlphaAndSaveFolderPropagateAndCopyUsesSelection() = runBlocking {
+        val env = Env(
+            SettingsSnapshot(
+                alphaPercent = 40,
+                saveLocation = "Shots",
+                saveFolderUri = "content://com.android.externalstorage.documents/tree/primary%3APictures%2FShots"
+            )
+        )
+        assertEquals(0.4f, env.window.ballAlphaValue, 0.001f)
+        assertEquals(
+            "content://com.android.externalstorage.documents/tree/primary%3APictures%2FShots",
+            env.storage.saveFolderUri
+        )
+        env.session.onSettingsChanged(SettingsSnapshot(alphaPercent = 70, saveFolderUri = null))
+        assertEquals(0.7f, env.window.ballAlphaValue, 0.001f)
+        assertNull(env.storage.saveFolderUri)
+
+        env.capture.defaultOcr = "abcdef"
+        env.finishSelection()
+        env.session.onResultAction(ResultAction.CopyText("bcd"))
+        assertEquals("bcd", env.capture.copyCalls.last().first)
+        env.session.onResultAction(ResultAction.CopyText(null))
+        assertEquals("abcdef", env.capture.copyCalls.last().first)
+        env.session.onResultAction(ResultAction.CopyText())
+        assertEquals("abcdef", env.capture.copyCalls.last().first)
     }
 
     @Test

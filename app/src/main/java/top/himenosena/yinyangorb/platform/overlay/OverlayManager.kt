@@ -26,6 +26,7 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import kotlinx.coroutines.flow.MutableStateFlow
 import top.himenosena.yinyangorb.R
+import top.himenosena.yinyangorb.core.common.RectD
 import top.himenosena.yinyangorb.core.common.Thresholds
 import top.himenosena.yinyangorb.core.orb.ReboundParams
 import top.himenosena.yinyangorb.platform.port.AimLayerState
@@ -96,9 +97,16 @@ class OverlayManager(
 
     private var currentBallLayout: BallLayout? = null
     private var ballTouchableState: Boolean = true
+    private var ballAlphaState: Float = 1f
+    private var volumePanelBoundsDp: RectD? = null
+    private var clickThroughUntouchable: Boolean = false
+    private var resultShowing: Boolean = false
+    private val touchProxies = ArrayList<TouchProxy>()
     private var reboundAnimator: ValueAnimator? = null
     private var lastForegroundPackage: String? = null
     private var hasForegroundPackage = false
+
+    private data class TouchProxy(val view: View, val params: WindowManager.LayoutParams)
 
     // ---------------------------------------------------------------------
     // 生命周期
@@ -120,6 +128,7 @@ class OverlayManager(
         destroyed = true
         initialized = false
         cancelRebound()
+        removeTouchProxies()
         removeSafely(ballView)
         removeSafely(aimView)
         removeSafely(selectionView)
@@ -262,6 +271,7 @@ class OverlayManager(
             )
         )
         container.visibility = View.INVISIBLE
+        container.alpha = ballAlphaState
         container.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             applyGestureExclusion(container)
         }
@@ -345,11 +355,11 @@ class OverlayManager(
                 if (current != null) {
                     ResultPanelContent(
                         state = current,
-                        onCopyText = { resultActionHandler?.invoke(ResultAction.COPY_TEXT) },
-                        onCopyImage = { resultActionHandler?.invoke(ResultAction.COPY_IMAGE) },
-                        onSave = { resultActionHandler?.invoke(ResultAction.SAVE) },
-                        onClose = { resultActionHandler?.invoke(ResultAction.CLOSE) },
-                        onOutsideClick = { resultActionHandler?.invoke(ResultAction.OUTSIDE_CLICK) },
+                        onCopyText = { selected -> resultActionHandler?.invoke(ResultAction.CopyText(selected)) },
+                        onCopyImage = { resultActionHandler?.invoke(ResultAction.CopyImage) },
+                        onSave = { resultActionHandler?.invoke(ResultAction.Save) },
+                        onClose = { resultActionHandler?.invoke(ResultAction.Close) },
+                        onOutsideClick = { resultActionHandler?.invoke(ResultAction.OutsideClick) },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -479,6 +489,7 @@ class OverlayManager(
             // 未添加成功时忽略
         }
         applyGestureExclusion(view)
+        applyBallTouchability()
     }
 
     @android.annotation.SuppressLint("NewApi")
@@ -502,20 +513,213 @@ class OverlayManager(
     }
 
     override fun setBallTouchable(touchable: Boolean) {
-        if (ballTouchableState == touchable) return
-        ballTouchableState = touchable
-        val view = ballView ?: return
-        val params = ballParams ?: return
-        params.flags = if (touchable) {
-            params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-        } else {
-            params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val untouchable = !touchable
+        if (clickThroughUntouchable == untouchable) return
+        clickThroughUntouchable = untouchable
+        applyBallTouchability()
+    }
+
+    override fun setBallAlpha(alpha: Float) {
+        ballAlphaState = alpha.coerceIn(0f, 1f)
+        ballView?.alpha = ballAlphaState
+    }
+
+    /** 音量面板打开时，仅排除音量面板窗口覆盖的触摸区域，球其余区域仍可操作。 */
+    fun setVolumePanelBounds(bounds: RectD?) {
+        if (volumePanelBoundsDp == bounds) return
+        volumePanelBoundsDp = bounds
+        applyBallTouchability()
+    }
+
+    private fun applyBallTouchability() {
+        val view = ballView
+        val params = ballParams
+        val volumeOverlap = hasVolumePanelOverlap()
+        val untouchable = clickThroughUntouchable || volumeOverlap
+        if (view != null && params != null) {
+            val newFlags = if (untouchable) {
+                params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            } else {
+                params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            }
+            if (newFlags != params.flags) {
+                params.flags = newFlags
+                try {
+                    windowManager.updateViewLayout(view, params)
+                } catch (_: Throwable) {
+                    // 视图尚未附着或已移除时忽略
+                }
+            }
+        }
+        ballTouchableState = !untouchable
+        updateTouchProxies()
+    }
+
+    private fun ballWindowRectPx(layout: BallLayout): Rect {
+        val padPx = (Thresholds.BALL_WINDOW_PADDING_DP * density).toInt()
+        val diameterPx = (layout.diameterDp * density).toInt().coerceAtLeast(1)
+        val size = diameterPx + padPx * 2
+        val left = ((layout.centerXDp - layout.diameterDp / 2f) * density).toInt() - padPx
+        val top = ((layout.centerYDp - layout.diameterDp / 2f) * density).toInt() - padPx
+        return Rect(left, top, left + size, top + size)
+    }
+
+    private fun volumePanelRectPx(): Rect? {
+        val bounds = volumePanelBoundsDp ?: return null
+        val left = (bounds.left * density).toInt()
+        val top = (bounds.top * density).toInt()
+        val right = (bounds.right * density).toInt()
+        val bottom = (bounds.bottom * density).toInt()
+        val rect = Rect(left, top, right, bottom)
+        return if (rect.isEmpty) null else rect
+    }
+
+    private fun hasVolumePanelOverlap(): Boolean {
+        val layout = currentBallLayout ?: return false
+        val panel = volumePanelRectPx() ?: return false
+        return Rect.intersects(ballWindowRectPx(layout), panel)
+    }
+
+    private fun updateTouchProxies() {
+        val layout = currentBallLayout
+        val panel = volumePanelRectPx()
+        val visiblePanelOverlap = !clickThroughUntouchable && !resultShowing && panel != null && layout != null
+        if (!visiblePanelOverlap) {
+            removeTouchProxies()
+            return
+        }
+        val pieces = remainingTouchRects(ballWindowRectPx(layout!!), panel!!)
+        while (touchProxies.size > pieces.size) {
+            val removed = touchProxies.removeAt(touchProxies.lastIndex)
+            runCatching { windowManager.removeViewImmediate(removed.view) }
+        }
+        for (index in pieces.indices) {
+            val rect = pieces[index]
+            if (index < touchProxies.size) {
+                val proxy = touchProxies[index]
+                if (proxy.params.x != rect.left || proxy.params.y != rect.top ||
+                    proxy.params.width != rect.width() || proxy.params.height != rect.height()
+                ) {
+                    proxy.params.x = rect.left
+                    proxy.params.y = rect.top
+                    proxy.params.width = rect.width()
+                    proxy.params.height = rect.height()
+                    runCatching { windowManager.updateViewLayout(proxy.view, proxy.params) }
+                    applyProxyGestureExclusion(proxy.view, rect, layout!!)
+                }
+            } else {
+                val view = createTouchProxyView()
+                val proxyParams = WindowManager.LayoutParams(
+                    rect.width(),
+                    rect.height(),
+                    overlayWindowType(),
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    x = rect.left
+                    y = rect.top
+                }
+                applyCutout(proxyParams, fullscreen = false)
+                val added = try {
+                    windowManager.addView(view, proxyParams)
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+                if (added) {
+                    applyProxyGestureExclusion(view, rect, layout!!)
+                    touchProxies.add(TouchProxy(view, proxyParams))
+                }
+            }
+        }
+    }
+
+    @android.annotation.SuppressLint("NewApi")
+    private fun applyProxyGestureExclusion(view: View, proxyRect: Rect, layout: BallLayout) {
+        if (!GestureExclusionCalculator.shouldRegister(Build.VERSION.SDK_INT)) return
+        val metrics = context.resources.displayMetrics
+        val screenWidthDp = metrics.widthPixels / density
+        val screenHeightDp = metrics.heightPixels / density
+        val ballLocalRects = GestureExclusionCalculator.computeLocalRects(layout, screenWidthDp, screenHeightDp, density)
+        val origin = ballWindowRectPx(layout)
+        val screenRects = ballLocalRects.map {
+            Rect(it.left + origin.left, it.top + origin.top, it.right + origin.left, it.bottom + origin.top)
+        }
+        val localRects = ArrayList<Rect>()
+        for (screenRect in screenRects) {
+            val overlap = Rect(screenRect)
+            if (overlap.intersect(proxyRect)) {
+                overlap.offset(-proxyRect.left, -proxyRect.top)
+                localRects.add(overlap)
+            }
         }
         try {
-            windowManager.updateViewLayout(view, params)
+            view.systemGestureExclusionRects = localRects
         } catch (_: Throwable) {
-            // 视图尚未附着或已移除时忽略
+            // 某些 ROM 屏蔽该 API 时降级
         }
+    }
+
+    private fun removeTouchProxies() {
+        if (touchProxies.isEmpty()) return
+        for (proxy in touchProxies) {
+            runCatching { windowManager.removeViewImmediate(proxy.view) }
+        }
+        touchProxies.clear()
+    }
+
+    private fun createTouchProxyView(): View {
+        return object : View(themedContext) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                val handler = ballTouchHandler ?: return false
+                return when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> handler.onDown(
+                        event.rawX / density,
+                        event.rawY / density,
+                        event.eventTime
+                    )
+                    MotionEvent.ACTION_MOVE -> {
+                        handler.onMove(event.rawX / density, event.rawY / density, event.eventTime)
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        handler.onUp(event.rawX / density, event.rawY / density, event.eventTime)
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        handler.onCancel()
+                        true
+                    }
+                    else -> super.dispatchTouchEvent(event)
+                }
+            }
+        }
+    }
+
+    internal fun remainingTouchRectsForTest(ball: Rect, panel: Rect): List<Rect> = remainingTouchRects(ball, panel)
+
+    private fun remainingTouchRects(ball: Rect, panel: Rect): List<Rect> {
+        val intersection = Rect(ball)
+        if (!intersection.intersect(panel)) return listOf(Rect(ball))
+        val result = ArrayList<Rect>(4)
+        if (intersection.top > ball.top) {
+            result.add(Rect(ball.left, ball.top, ball.right, intersection.top))
+        }
+        if (intersection.bottom < ball.bottom) {
+            result.add(Rect(ball.left, intersection.bottom, ball.right, ball.bottom))
+        }
+        if (intersection.left > ball.left) {
+            result.add(Rect(ball.left, intersection.top, intersection.left, intersection.bottom))
+        }
+        if (intersection.right < ball.right) {
+            result.add(Rect(intersection.right, intersection.top, ball.right, intersection.bottom))
+        }
+        return result
     }
 
     override fun showAim(state: AimLayerState) {
@@ -558,6 +762,8 @@ class OverlayManager(
 
     override fun showResult(state: ResultPanelViewState) {
         if (!initialized) initialize()
+        resultShowing = true
+        updateTouchProxies()
         resultFlow.value = ResultPanelUiState(
             text = state.text,
             hint = when (state.hint) {
@@ -572,8 +778,10 @@ class OverlayManager(
     }
 
     override fun hideResult() {
+        resultShowing = false
         resultFlow.value = null
         resultView?.visibility = View.INVISIBLE
+        updateTouchProxies()
     }
 
     override fun hideAllTransient() {
